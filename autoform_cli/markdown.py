@@ -2238,23 +2238,39 @@ def site_links(text: str) -> list[SiteLink]:
     :class:`SiteReadingError` for a page the converter fails on, as one nested deeper than it reads.
     """
 
+    return [link for link, _ in _site_links_with_list_flag(text)]
+
+
+def list_item_links(text: str) -> list[SiteLink]:
+    """Each link inside a list item (``<li>``) as :func:`site_links` reads the published page.
+
+    Wrapped labels, multi-paragraph list items, reference links, and numbered lists count; prose paragraphs, code,
+    comments, math, and glued lists that the converter leaves inside a paragraph do not.
+    """
+
+    return [link for link, in_list in _site_links_with_list_flag(text) if in_list]
+
+
+def _site_links_with_list_flag(text: str) -> list[tuple[SiteLink, bool]]:
+    """Each link :func:`site_links` reads on *text*, paired with whether the converter placed it inside ``<li>``."""
+
     if not _may_link(text):
         return []
     places, risky = _link_candidates(text)
     # Where the page shows each link: a second kind of mark goes right after each '[' that may open its text.
     texts = [found.end() for found in _LINK_TEXT.finditer(text)]
     empty = [found.end() for found in _EMPTY_LINK_TEXT.finditer(text)]
-    links = _marked_links(text, places, sorted(texts + empty))
+    links = _marked_links_with_list_flag(text, places, sorted(texts + empty))
     if not risky and not empty:
         return links
-    shown = _shown(_marked_links(text, {}, []))
+    shown = _shown(_marked_links_with_list_flag(text, {}, []))
     if _shown(links) == shown:
         return links
     # Some of those marks change the page. Read it with none of them, then put them back, in order, where the page
     # still shows what it shows without marks, so a mark that changes nothing still places its link. A run of marks
     # that changes the page is split in two, so a page with few such marks among many pays few readings.
     kept, kept_texts = _link_candidates(text, risky=False)[0], list(texts)
-    links = _marked_links(text, kept, kept_texts)
+    links = _marked_links_with_list_flag(text, kept, kept_texts)
     if _shown(links) != shown:
         return links
     marks = sorted([(at, False) for at in risky] + [(at, True) for at in empty])
@@ -2265,7 +2281,7 @@ def site_links(text: str) -> list[SiteLink]:
             continue
         tried = {**kept, **{at: places[at] for at, is_text in run if not is_text}}
         tried_texts = sorted([*kept_texts, *(at for at, is_text in run if is_text)])
-        trial = _marked_links(text, dict(sorted(tried.items())), tried_texts)
+        trial = _marked_links_with_list_flag(text, dict(sorted(tried.items())), tried_texts)
         if _shown(trial) == shown:
             links, kept, kept_texts = trial, tried, tried_texts
         elif len(run) > 1:
@@ -2273,15 +2289,34 @@ def site_links(text: str) -> list[SiteLink]:
     return links
 
 
-def _shown(links: list[SiteLink]) -> list[tuple[str, str | None, str | None]]:
+def _shown(links: list[tuple[SiteLink, bool]]) -> list[tuple[str, str | None, str | None]]:
     """What the page shows of *links*: each one's address, title and section, in order."""
 
-    return [(link.href, link.title, link.section) for link in links]
+    return [(link.href, link.title, link.section) for link, _ in links]
+
+
+def _in_list_item(element: Element, parents: Mapping[Element, Element]) -> bool:
+    """Whether *element* has an ``<li>`` ancestor in the converted HTML tree."""
+
+    parent = parents.get(element)
+    while parent is not None:
+        if parent.tag == "li":
+            return True
+        parent = parents.get(parent)
+    return False
 
 
 def _marked_links(text: str, places: dict[int, str], texts: list[int]) -> list[SiteLink]:
     """The links :func:`site_links` reads on *text* with a mark at each of *places*, and a text mark at each of
     *texts*."""
+
+    return [link for link, _ in _marked_links_with_list_flag(text, places, texts)]
+
+
+def _marked_links_with_list_flag(
+    text: str, places: dict[int, str], texts: list[int]
+) -> list[tuple[SiteLink, bool]]:
+    """The links :func:`_marked_links` reads, each paired with whether it sits inside ``<li>``."""
 
     used = set(text)
     free = (chr(point) for point in range(0xE000, 0xF900) if chr(point) not in used)
@@ -2299,11 +2334,12 @@ def _marked_links(text: str, places: dict[int, str], texts: list[int]) -> list[S
     page = published_page("".join(marked) + text[end:]).removeprefix(PAGE_HEADER)
     text_marks = _TextMarks(re.compile(f"{text_opening}(\\d+){text_closing}"))
     root = _site_tree(page, text_marks)
+    parents = {child: parent for parent in root.iter() for child in parent}
     mark = re.compile(f"{opening}(\\d+){closing}")
     shown = _shown_anchors(root, f"{opening}{{}}{closing}") if _RAW_TEXT_ELEMENT.search(page) else None
     starts = _line_starts(text)
     at_places = list(places)
-    links: list[SiteLink] = []
+    links: list[tuple[SiteLink, bool]] = []
     section: str | None = None
     for element in root.iter():
         if element.tag == "h1":
@@ -2340,7 +2376,7 @@ def _marked_links(text: str, places: dict[int, str], texts: list[int]) -> list[S
         elif kind == "inline" and (opened := _empty_text(text, at)) is not None:
             line, column = _spot(starts, opened)
         title = None if title is None else mark.sub("", title)
-        links.append(SiteLink(address, title, kind, section, line, column, span))
+        links.append((SiteLink(address, title, kind, section, line, column, span), _in_list_item(element, parents)))
     return links
 
 

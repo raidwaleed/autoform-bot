@@ -3,9 +3,10 @@ what it leaves out."""
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from urllib.parse import unquote, urlsplit
 
 from .._fs import is_within as _is_within
 from .._fs import relative as _relative
@@ -16,6 +17,8 @@ from ..library.pinned_names import FOLDER as PINNED_NAMES_FOLDER
 from ..markdown import (
     PAGE_HEADER,
     PAGE_SUFFIXES,
+    SiteReadingError,
+    list_item_links,
     published_page,
     quoted_destinations,
     statement_and_notes,
@@ -320,6 +323,30 @@ def _publication(
             # statement render sets on a slot line is raw HTML.
             breaks = layout[1] if group is not None else {}
             warnings.extend(f"{label}: {link.warning}" for link in quoted_destinations(rewritten, breaks=breaks))
+            if group is not None:
+                placed = set(layout[1].values())
+                unplaced = {node_id for node_id in groups[group] if node_id not in placed}
+                if unplaced:
+                    unplaced_lines, catalogs = _unplaced_list_item_links(
+                        text,
+                        unplaced=unplaced,
+                        source_dir=graph.nodes[group].path.parent if group in graph.nodes else blueprint / "roadmap",
+                        anchor_nodes={targets[node_id][1]: node_id for node_id in unplaced if targets[node_id][1]},
+                        node_sources=node_sources,
+                        graph=graph,
+                    )
+                    if catalogs:
+                        if catalogs == {None}:
+                            sections = '"Other statements"'
+                        elif catalogs == {"module"}:
+                            sections = '"Module inventories"'
+                        else:
+                            sections = '"Other statements" or "Module inventories"'
+                        warnings.append(
+                            f"{label}: {_named_lines(unplaced_lines)}a list item links an unplaced statement, "
+                            f"so its card lands under {sections}; only a standalone bullet item (-, * or +) "
+                            "on one line holding just the link places a card"
+                        )
         return page_text, found
 
     articles: dict[Path, str] = {}
@@ -549,3 +576,43 @@ def _left_out(
         or cited.as_posix() in kept_over
         or (cited.suffix not in PAGE_SUFFIXES and cited.suffix.lower() not in _STATIC_SUFFIXES)
     )
+
+
+def _named_lines(numbers: Iterable[int | None]) -> str:
+    """A ``line N: `` or ``lines N, M: `` prefix for ``numbers``, or empty when none is known."""
+    shown = [str(number) for number in sorted({number for number in numbers if number is not None})]
+    return f"{'line' if len(shown) == 1 else 'lines'} {', '.join(shown)}: " if shown else ""
+
+
+def _unplaced_list_item_links(
+    text: str,
+    *,
+    unplaced: set[str],
+    source_dir: Path,
+    anchor_nodes: dict[str, str],
+    node_sources: dict[Path, str],
+    graph: Graph,
+) -> tuple[list[int], set[str | None]]:
+    """The 1-based lines and catalog kinds of list-item links in *text* targeting *unplaced* nodes."""
+    try:
+        links = list_item_links(text)
+    except SiteReadingError:
+        return [], set()
+    lines: list[int] = []
+    catalogs: set[str | None] = set()
+    for link in links:
+        path, separator, fragment = link.href.partition("#")
+        try:
+            if not path and separator:
+                node_id = anchor_nodes.get(fragment)
+            elif not path or urlsplit(path).scheme or path.startswith("/"):
+                node_id = None
+            else:
+                node_id = node_sources.get(_resolve(source_dir / unquote(path)))
+        except ValueError:
+            node_id = None
+        if node_id in unplaced:
+            if link.line is not None:
+                lines.append(link.line)
+            catalogs.add(graph.nodes[node_id].catalog)
+    return sorted(dict.fromkeys(lines)), catalogs

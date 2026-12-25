@@ -10,7 +10,8 @@ No chapters yet.
 
      A chapter is a DIRECTORY holding a README.md. That README.md *is* the
      chapter: it carries the narrative prose, and the formalizable statements
-     beside it are placed into that prose where they are first used.
+     beside it are placed into that prose where a standalone bullet item
+     (`-`, `*` or `+`) on one line holds just its link.
 
          roadmap/
            README.md              <- this page
