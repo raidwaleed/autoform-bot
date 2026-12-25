@@ -8938,3 +8938,132 @@ def test_a_fence_that_never_closes_does_not_hide_the_page_title() -> None:
 
     assert _first_h1(text) == "Title"
     assert _document_body(text) == "Intro.\n\n```lean\n\n\nBody."
+
+
+def test_unplaced_chapter_cards_linked_in_list_items_warn_once_with_lines(tmp_path: Path) -> None:
+    blueprint = tmp_path / "blueprint"
+    chapter = blueprint / "roadmap" / "ch1"
+    chapter.mkdir(parents=True)
+    (blueprint / "coverage").mkdir(parents=True)
+    (blueprint / "README.md").write_text("# Demo\n\nOne sentence.\n", encoding="utf-8")
+    (blueprint / "coverage" / "README.md").write_text(
+        "# Coverage\n\n| Area | Coverage | Evidence |\n| --- | --- | --- |\n| Core | MAPPED | [Chapter](../roadmap/ch1/README.md) |\n",
+        encoding="utf-8",
+    )
+    (blueprint / "roadmap" / "README.md").write_text("# Roadmap\n\n- [Chapter 1](ch1/README.md)\n", encoding="utf-8")
+    for stem, title in [
+        ("placed", "Placed"),
+        ("words", "Words"),
+        ("wrapped", "Wrapped"),
+        ("numbered", "Numbered"),
+        ("first", "First"),
+        ("second", "Second"),
+        ("prose_only", "Prose only"),
+    ]:
+        write_annotated(
+            chapter / f"{stem}.md",
+            f"---\ndeclaration: theorem\n---\n\n# {title}\n\nStatement of {title}.\n",
+        )
+    (chapter / "README.md").write_text(
+        "# Chapter 1\n"
+        "\n"
+        "See [Prose only](prose_only.md) in prose.\n"
+        "\n"
+        "- [Placed](placed.md)\n"
+        "- [Words](words.md) with extra text\n"
+        "- [A wrapped\n"
+        "  label](wrapped.md)\n"
+        "1. [Numbered](numbered.md)\n"
+        "- [First](first.md) and [Second](second.md)\n"
+        "- [Placed](placed.md) mentioned again\n",
+        encoding="utf-8",
+    )
+
+    graph = load_graph(blueprint)
+    check_warnings = [w for w in render_module.publication_issues(graph, blueprint) if "unplaced card" in w]
+    report = render_site(blueprint, tmp_path / "out")
+    render_warnings = [w for w in report.warnings if "unplaced card" in w]
+
+    expected = (
+        'ch1: list items on lines 6, 7, 9, 10 link 5 unplaced cards of this chapter, which the site moves to '
+        '"Other statements"; only a single-line `-`, `*` or `+` item holding just one inline link places a card'
+    )
+    assert check_warnings == [expected]
+    assert render_warnings == [expected]
+    rendered = (tmp_path / "out" / "roadmap" / "ch1" / "README.md").read_text(encoding="utf-8")
+    assert "## Other statements" in rendered
+
+
+def test_placed_chapter_cards_and_other_chapter_links_do_not_warn(tmp_path: Path) -> None:
+    blueprint = tmp_path / "blueprint"
+    ch1 = blueprint / "roadmap" / "ch1"
+    ch2 = blueprint / "roadmap" / "ch2"
+    ch1.mkdir(parents=True)
+    ch2.mkdir(parents=True)
+    (blueprint / "coverage").mkdir(parents=True)
+    (blueprint / "README.md").write_text("# Demo\n\nOne sentence.\n", encoding="utf-8")
+    (blueprint / "coverage" / "README.md").write_text(
+        "# Coverage\n\n| Area | Coverage | Evidence |\n| --- | --- | --- |\n| Core | MAPPED | [Ch1](../roadmap/ch1/README.md) |\n",
+        encoding="utf-8",
+    )
+    (blueprint / "roadmap" / "README.md").write_text(
+        "# Roadmap\n\n- [Ch1](ch1/README.md)\n- [Ch2](ch2/README.md)\n", encoding="utf-8"
+    )
+    write_annotated(ch1 / "a.md", "---\ndeclaration: theorem\n---\n\n# A\n\nStatement.\n")
+    write_annotated(ch2 / "b.md", "---\ndeclaration: theorem\n---\n\n# B\n\nStatement.\n")
+    (ch1 / "README.md").write_text(
+        "# Ch1\n\n- [A](a.md)\n- See [B](../ch2/b.md) in another chapter.\n", encoding="utf-8"
+    )
+    (ch2 / "README.md").write_text("# Ch2\n\nProse mentions [B](b.md).\n", encoding="utf-8")
+
+    graph = load_graph(blueprint)
+    assert render_module.publication_issues(graph, blueprint) == []
+    report = render_site(blueprint, tmp_path / "out")
+    assert report.warnings == []
+
+
+def test_readme_lead_truncation_warns_only_when_landing_page_drops_text(tmp_path: Path) -> None:
+    def make_blueprint(name: str, readme: str, *, tracks_lean: bool = True) -> Path:
+        bp = tmp_path / name / "blueprint"
+        (bp / "roadmap").mkdir(parents=True)
+        (bp / "coverage").mkdir(parents=True)
+        (bp / "README.md").write_text(readme, encoding="utf-8")
+        front = "---\ntracks_lean: false\n---\n\n" if not tracks_lean else ""
+        (bp / "roadmap" / "README.md").write_text(f"{front}# Roadmap\n\nOverview.\n", encoding="utf-8")
+        (bp / "coverage" / "README.md").write_text(
+            "# Coverage\n\n| Area | Coverage | Evidence |\n| --- | --- | --- |\n| Core | MAPPED | [Roadmap](../roadmap/README.md) |\n",
+            encoding="utf-8",
+        )
+        return bp
+
+    warning = (
+        "README.md: the landing page shows only the first sentence of the lead and leaves out the rest; "
+        "keep the lead to one sentence"
+    )
+
+    two_sentences = make_blueprint(
+        "two-sentences",
+        "# Demo\n\nFirst sentence about Ch. 1. Second sentence dropped.\n\n- [Roadmap](roadmap/README.md)\n",
+    )
+    assert warning in render_site(two_sentences, tmp_path / "out-two").warnings
+    assert warning not in render_module.publication_issues(load_graph(two_sentences), two_sentences)
+
+    two_paragraphs = make_blueprint(
+        "two-paragraphs",
+        "# Demo\n\nFirst paragraph sentence.\n\nSecond paragraph dropped.\n\n- [Roadmap](roadmap/README.md)\n",
+    )
+    assert warning in render_site(two_paragraphs, tmp_path / "out-para").warnings
+
+    one_sentence = make_blueprint(
+        "one-sentence",
+        "# Demo\n\nOne sentence about Ch. 1.  \n\n- [Roadmap](roadmap/README.md)\n",
+    )
+    assert warning not in render_site(one_sentence, tmp_path / "out-one").warnings
+
+    no_lean = make_blueprint(
+        "no-lean",
+        "# Demo\n\nFirst sentence. Second sentence kept.\n\nSecond paragraph kept.\n\n- [Roadmap](roadmap/README.md)\n",
+        tracks_lean=False,
+    )
+    assert warning not in render_site(no_lean, tmp_path / "out-nolean").warnings
+

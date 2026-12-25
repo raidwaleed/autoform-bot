@@ -14,8 +14,8 @@ from .._fs import resolve as _resolve
 from ..graph import Graph, _is_countable
 from ..lean import SourceLinker
 from ..markdown import HEADING as _HEADING
+from ..markdown import SiteReadingError, site_list_item_links, title_text, yaml_string
 from ..markdown import content_lines as _content_lines
-from ..markdown import title_text, yaml_string
 from .markdown_html import _as_fenced, _convert_body, _protect_narrative_markdown
 from .page_links import _LINK_LABEL, _anchored_links, _link_mask
 from .statement_box import _render_environment
@@ -218,20 +218,89 @@ def _chapter_layout(
         if slot is None:
             continue
         target = visible[slot.start("target") : slot.end("target")]
-        path, separator, fragment = target.partition("#")
-        try:
-            if not path and separator:
-                node_id = anchor_nodes.get(fragment)
-            elif not path or urlsplit(path).scheme or path.startswith("/"):
-                node_id = None
-            else:
-                node_id = node_sources.get(_resolve(source_dir / unquote(path)))
-        except ValueError:  # an unbalanced IPv6 bracket or a decoded NUL names no article
-            node_id = None
+        node_id = _resolve_chapter_target(
+            target, source_dir=source_dir, anchor_nodes=anchor_nodes, node_sources=node_sources
+        )
         if node_id is None or node_id not in slotted or node_id in slots.values():
             continue
         slots[index] = node_id
     return lead, slots
+
+
+def _resolve_chapter_target(
+    target: str,
+    *,
+    source_dir: Path,
+    anchor_nodes: Mapping[str, str],
+    node_sources: Mapping[Path, str],
+) -> str | None:
+    """Resolve a chapter-page link target (fragment or relative path) to a node id."""
+    path, separator, fragment = target.partition("#")
+    try:
+        if not path and separator:
+            return anchor_nodes.get(fragment)
+        if not path or urlsplit(path).scheme or path.startswith("/"):
+            return None
+        return node_sources.get(_resolve(source_dir / unquote(path)))
+    except ValueError:  # an unbalanced IPv6 bracket or a decoded NUL names no article
+        return None
+
+
+def _unplaced_card_warning(
+    group: str,
+    node_ids: Iterable[str],
+    slots: Mapping[int, str],
+    text: str,
+    *,
+    graph: Graph,
+    blueprint: Path,
+    node_sources: Mapping[Path, str],
+    targets: Mapping[str, tuple[Path, str]],
+) -> str | None:
+    """Warn once when a chapter has an unplaced card of its own that a list item on its page links."""
+    placed = set(slots.values())
+    unplaced = {node_id for node_id in node_ids if node_id not in placed}
+    if not unplaced:
+        return None
+    source_dir = graph.nodes[group].path.parent if group in graph.nodes else blueprint / "roadmap"
+    anchor_nodes = {targets[node_id][1]: node_id for node_id in unplaced if targets[node_id][1]}
+    try:
+        links = site_list_item_links(text)
+    except SiteReadingError:
+        return None
+    linked_cards: set[str] = set()
+    lines: set[int] = set()
+    for link in links:
+        node_id = _resolve_chapter_target(
+            link.href, source_dir=source_dir, anchor_nodes=anchor_nodes, node_sources=node_sources
+        )
+        if node_id is None or node_id not in unplaced:
+            continue
+        linked_cards.add(node_id)
+        if link.line is not None:
+            lines.add(link.line)
+    if not linked_cards:
+        return None
+    has_statement = any(graph.nodes[node_id].catalog is None for node_id in linked_cards)
+    has_catalog = any(graph.nodes[node_id].catalog == "module" for node_id in linked_cards)
+    if has_statement and has_catalog:
+        sections = '"Other statements" or "Module inventories"'
+    elif has_catalog:
+        sections = '"Module inventories"'
+    else:
+        sections = '"Other statements"'
+    ordered = sorted(lines)
+    if ordered:
+        item_word = "list item" if len(ordered) == 1 else "list items"
+        verb = "links" if len(ordered) == 1 else "link"
+        where = f" on line {ordered[0]}" if len(ordered) == 1 else f" on lines {', '.join(str(n) for n in ordered)}"
+    else:
+        item_word, verb, where = "a list item", "links", ""
+    card_word = "an unplaced card" if len(linked_cards) == 1 else f"{len(linked_cards)} unplaced cards"
+    return (
+        f"{item_word}{where} {verb} {card_word} of this chapter, which the site moves to {sections}; "
+        "only a single-line `-`, `*` or `+` item holding just one inline link places a card"
+    )
 
 
 def _shared_references(narrative: str) -> dict[str, tuple[str, str]] | None:

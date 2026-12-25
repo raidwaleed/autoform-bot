@@ -9,8 +9,9 @@ No chapters yet.
      of contents; keep it short.
 
      A chapter is a DIRECTORY holding a README.md. That README.md *is* the
-     chapter: it carries the narrative prose, and the formalizable statements
-     beside it are placed into that prose where they are first used.
+     chapter: it carries the narrative prose, and a single-line `-`, `*` or `+`
+     item holding just one inline link to a leaf beside it places that leaf's
+     card there (unplaced leaves go to "Other statements").
 
          roadmap/
            README.md              <- this page

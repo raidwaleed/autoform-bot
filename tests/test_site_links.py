@@ -30,6 +30,7 @@ from autoform_cli.markdown import (
     published_page,
     render_html,
     site_links,
+    site_list_item_links,
 )
 from tests.test_markdown import LINK_CORPUS, LINK_DESTINATIONS
 from tests.test_markdown_agreement import SEED, _Page
@@ -442,3 +443,23 @@ def test_a_converter_failure_raises(monkeypatch: pytest.MonkeyPatch) -> None:
 
     with pytest.raises(SiteReadingError, match="the converter failed"):
         site_links("[a](a.md)\n")
+
+
+def test_site_list_item_links_reads_only_links_inside_list_items() -> None:
+    text = (
+        "# Chapter\n\n"
+        "Prose mentions [outside](outside.md).\n\n"
+        "- [wrapped\n"
+        "  label](wrapped.md)\n"
+        "1. [numbered](numbered.md) and [second](second.md)\n"
+        "- [ref][r]\n\n"
+        "[r]: ref.md\n"
+    )
+
+    assert [(link.href, link.line) for link in site_list_item_links(text)] == [
+        ("wrapped.md", 5),
+        ("numbered.md", 7),
+        ("second.md", 7),
+        ("ref.md", 8),
+    ]
+

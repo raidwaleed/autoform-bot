@@ -2238,23 +2238,34 @@ def site_links(text: str) -> list[SiteLink]:
     :class:`SiteReadingError` for a page the converter fails on, as one nested deeper than it reads.
     """
 
+    return _site_links_in(text, list_items_only=False)
+
+
+def site_list_item_links(text: str) -> list[SiteLink]:
+    """Each link the site shows inside a list item (``<li>``) on the page an author wrote with *text*, read as
+    :func:`site_links` reads the published page."""
+
+    return _site_links_in(text, list_items_only=True)
+
+
+def _site_links_in(text: str, *, list_items_only: bool) -> list[SiteLink]:
     if not _may_link(text):
         return []
     places, risky = _link_candidates(text)
     # Where the page shows each link: a second kind of mark goes right after each '[' that may open its text.
     texts = [found.end() for found in _LINK_TEXT.finditer(text)]
     empty = [found.end() for found in _EMPTY_LINK_TEXT.finditer(text)]
-    links = _marked_links(text, places, sorted(texts + empty))
+    links = _marked_links(text, places, sorted(texts + empty), list_items_only=list_items_only)
     if not risky and not empty:
         return links
-    shown = _shown(_marked_links(text, {}, []))
+    shown = _shown(_marked_links(text, {}, [], list_items_only=list_items_only))
     if _shown(links) == shown:
         return links
     # Some of those marks change the page. Read it with none of them, then put them back, in order, where the page
     # still shows what it shows without marks, so a mark that changes nothing still places its link. A run of marks
     # that changes the page is split in two, so a page with few such marks among many pays few readings.
     kept, kept_texts = _link_candidates(text, risky=False)[0], list(texts)
-    links = _marked_links(text, kept, kept_texts)
+    links = _marked_links(text, kept, kept_texts, list_items_only=list_items_only)
     if _shown(links) != shown:
         return links
     marks = sorted([(at, False) for at in risky] + [(at, True) for at in empty])
@@ -2265,7 +2276,7 @@ def site_links(text: str) -> list[SiteLink]:
             continue
         tried = {**kept, **{at: places[at] for at, is_text in run if not is_text}}
         tried_texts = sorted([*kept_texts, *(at for at, is_text in run if is_text)])
-        trial = _marked_links(text, dict(sorted(tried.items())), tried_texts)
+        trial = _marked_links(text, dict(sorted(tried.items())), tried_texts, list_items_only=list_items_only)
         if _shown(trial) == shown:
             links, kept, kept_texts = trial, tried, tried_texts
         elif len(run) > 1:
@@ -2279,7 +2290,9 @@ def _shown(links: list[SiteLink]) -> list[tuple[str, str | None, str | None]]:
     return [(link.href, link.title, link.section) for link in links]
 
 
-def _marked_links(text: str, places: dict[int, str], texts: list[int]) -> list[SiteLink]:
+def _marked_links(
+    text: str, places: dict[int, str], texts: list[int], *, list_items_only: bool = False
+) -> list[SiteLink]:
     """The links :func:`site_links` reads on *text* with a mark at each of *places*, and a text mark at each of
     *texts*."""
 
@@ -2301,6 +2314,7 @@ def _marked_links(text: str, places: dict[int, str], texts: list[int]) -> list[S
     root = _site_tree(page, text_marks)
     mark = re.compile(f"{opening}(\\d+){closing}")
     shown = _shown_anchors(root, f"{opening}{{}}{closing}") if _RAW_TEXT_ELEMENT.search(page) else None
+    parents = {child: parent for parent in root.iter() for child in parent} if list_items_only else None
     starts = _line_starts(text)
     at_places = list(places)
     links: list[SiteLink] = []
@@ -2315,6 +2329,12 @@ def _marked_links(text: str, places: dict[int, str], texts: list[int]) -> list[S
         href = element.get("href") if element.tag == "a" else None
         if href is None:
             continue
+        if parents is not None:
+            parent = parents.get(element)
+            while parent is not None and parent.tag != "li":
+                parent = parents.get(parent)
+            if parent is None:
+                continue
         # A mail autolink's address is written as references, which the converter's tree held as they are.
         href = text_marks.pattern.sub("", _AMP_REFERENCE.sub(lambda reference: chr(int(reference[1])), href))
         if shown is not None and element.get(_ANCHOR_NUMBER) not in shown:

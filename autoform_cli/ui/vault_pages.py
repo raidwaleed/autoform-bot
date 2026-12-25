@@ -24,7 +24,7 @@ from ..markdown import (
 from ..readback import READBACKS_DIR
 from ..tex_macros import TEX_MACROS
 from . import _page_pool, mathjax
-from .chapters import _chapter_layout, _chapter_stretches
+from .chapters import _chapter_layout, _chapter_stretches, _unplaced_card_warning
 from .lean_blocks import _lean_fences_as_blocks
 from .markdown_html import _LEAN_FENCE_BLOCK, _protect_narrative_markdown
 from .mathjax import MATHJAX_SCRIPT
@@ -320,6 +320,19 @@ def _publication(
             # statement render sets on a slot line is raw HTML.
             breaks = layout[1] if group is not None else {}
             warnings.extend(f"{label}: {link.warning}" for link in quoted_destinations(rewritten, breaks=breaks))
+            if group is not None:
+                unplaced_warning = _unplaced_card_warning(
+                    group,
+                    groups[group],
+                    layout[1],
+                    rewritten,
+                    graph=graph,
+                    blueprint=blueprint,
+                    node_sources=node_sources,
+                    targets=targets,
+                )
+                if unplaced_warning is not None:
+                    warnings.append(f"{label}: {unplaced_warning}")
         return page_text, found
 
     articles: dict[Path, str] = {}

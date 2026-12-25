@@ -120,6 +120,7 @@ def _render_landing_page(
     targets: dict[str, tuple[Path, str]] | None = None,
     order: Sequence[str] = (),
     sources_page: Path | None = None,
+    warnings_out: list[str] | None = None,
 ) -> str:
     """The landing page: what this is, how far it has got, and what is next.
 
@@ -153,6 +154,7 @@ def _render_landing_page(
         # Without a roadmap contents page the book starts here.
         book_href=None if book == Path("README.md") else book_href,
         sources_href=sources_href,
+        warnings_out=warnings_out,
     )
     next_up = _next_target(
         graph,
@@ -222,6 +224,7 @@ def _render_hero(
     book_href: str | None = None,
     sources_href: str | None = None,
     heading: str = "",
+    warnings_out: list[str] | None = None,
 ) -> str:
     """Open with the project's name, its one-line claim, and where it stands.
 
@@ -317,7 +320,12 @@ def _render_hero(
         + (f' <a class="bp-hero-sources-link" href="{html.escape(sources_href, quote=True)}">Source notes</a>' if sources_href else "")
         + "</span></div>"
     )
-    leads = _lead_paragraphs(body, whole=not tracked)
+    leads, truncated = _lead_paragraphs_with_truncation(body, whole=not tracked)
+    if truncated and warnings_out is not None:
+        warnings_out.append(
+            "README.md: the landing page shows only the first sentence of the lead and leaves out the rest; "
+            "keep the lead to one sentence"
+        )
     return (
         '<div class="bp-hero">'
         + ("" if rail or not tracked else '<div class="bp-hero-kicker">Formalization blueprint</div>')
@@ -352,8 +360,15 @@ def _lead_paragraphs(body: str, *, whole: bool = False) -> list[str]:
     their contents, a link keeps its words without its target, and an image,
     such as a badge, is dropped.
     """
+    return _lead_paragraphs_with_truncation(body, whole=whole)[0]
+
+
+def _lead_paragraphs_with_truncation(body: str, *, whole: bool = False) -> tuple[list[str], bool]:
+    """Return ``(leads, truncated)``, where *truncated* is True when the README's opening prose before the first
+    heading or list holds text that the landing page leaves out."""
     lines = mask_fences_and_comments(body.splitlines())
     found: list[str] = []
+    truncated = False
     if _read_page(body)[1]:
         # Check flags this page, and the landing page then shows only its
         # title and lead, as text: the prose blocks, escaped as typed.
@@ -362,10 +377,13 @@ def _lead_paragraphs(body: str, *, whole: bool = False) -> list[str]:
             if found and re.match(r"#|[-*+]\s|\d+[.)]\s", typed):
                 break
             if typed and not typed.startswith(("#", "-", "*", "<", "|", ">", "!", "[")):
-                found.append(_lead_html([("text", typed)], whole=whole))
-                if not whole:
-                    break
-        return found
+                if found and not whole:
+                    return found, True
+                lead, dropped = _lead_html_parts([("text", typed)], whole=whole)
+                found.append(lead)
+                if not whole and dropped:
+                    return found, True
+        return found, truncated
     # Each block is read alone, so raw HTML elsewhere does not hide the lead,
     # with the reference definitions its links may name. Only lines the site's
     # converter reads as definitions, so a footnote never becomes a paragraph.
@@ -375,13 +393,16 @@ def _lead_paragraphs(body: str, *, whole: bool = False) -> list[str]:
         page = tree.find("body") if tree is not None else None
         for element in page if page is not None else ():
             if found and (element.tag in {"ul", "ol"} or _HEADING_TAG.fullmatch(element.tag)):
-                return found
+                return found, truncated
             parts = _lead_parts(element) if element.tag == "p" else []
             if any(kind in {"code", "math"} or (kind == "text" and value.strip()) for kind, value in parts):
-                found.append(_lead_html(parts, whole=whole))
-                if not whole:
-                    return found
-    return found
+                if found and not whole:
+                    return found, True
+                lead, dropped = _lead_html_parts(parts, whole=whole)
+                found.append(lead)
+                if not whole and dropped:
+                    return found, True
+    return found, truncated
 
 
 def _lead_parts(element: object) -> list[tuple[str, str]]:
@@ -432,12 +453,18 @@ def _lead_html(parts: list[tuple[str, str]], *, whole: bool = False) -> str:
     that no capital follows. A period inside code, a formula or a `$$` pair
     the converter left as text never ends it.
     """
+    return _lead_html_parts(parts, whole=whole)[0]
+
+
+def _lead_html_parts(parts: list[tuple[str, str]], *, whole: bool = False) -> tuple[str, bool]:
+    """Return ``(html, truncated)`` for *parts*, where *truncated* is True when text follows the first sentence."""
     plain, starts = "", []
     for kind, value in parts:
         starts.append(len(plain))
         # Code and formulas stand in as one character no rule below matches.
         plain += value if kind == "text" else "\x01" if kind in {"code", "math"} else ""
     cut = len(plain)
+    truncated = False
     for stop in () if whole else re.finditer(r"\.\s+(?![a-z])", plain):
         before = plain[: stop.start()]
         words = [word.lstrip("(") for word in before.split()] or [""]
@@ -452,6 +479,7 @@ def _lead_html(parts: list[tuple[str, str]], *, whole: bool = False) -> str:
         ):
             continue
         cut = stop.start()
+        truncated = bool(after.strip())
         break
     kept = plain[:cut].rstrip()
     cut = len(kept if whole else kept.rstrip(".").rstrip())
@@ -473,7 +501,7 @@ def _lead_html(parts: list[tuple[str, str]], *, whole: bool = False) -> str:
         else:
             opened.pop()
             shown.append(f"</{value}>")
-    return "".join(shown) + "".join(f"</{tag}>" for tag in reversed(opened)) + ("" if whole else ".")
+    return "".join(shown) + "".join(f"</{tag}>" for tag in reversed(opened)) + ("" if whole else "."), truncated
 
 
 #: Words whose period does not end the hero's sentence.

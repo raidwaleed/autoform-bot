@@ -10,12 +10,14 @@ has `schema`, `dry_run`, `old` and `new` (paths below the blueprint),
 `node_ids` and `renamed` (each a list of `from` and `to`), `edited`,
 `warnings`, and `claims` (`checked` or `not checked`).
 
-The H1 is the article's title. Container prose is the exposition; a standalone
-list item linking a formalizable leaf places it there in the published chapter.
-Unplaced leaves appear under “Other statements”, unplaced module catalogs under
-“Module inventories”. Keep the root article a short preface and table of
-contents; large inventories belong in coverage, and a detailed container
-introduces its mathematics in prose and places statements under headings.
+The H1 is the article's title. Container prose is the exposition; only a
+single-line `-`, `*` or `+` item holding just one inline link to a chapter's
+leaf places its card there (not numbered items, wrapped labels, extra words, or
+multiple links). Unplaced leaves appear under “Other statements”, unplaced
+module catalogs under “Module inventories”. Keep the root article a short
+preface and table of contents; large inventories belong in coverage, and a
+detailed container introduces its mathematics in prose and places statements
+under headings.
 
 An article's [annotation](links.md) in `blueprint/links/`, which `autoform links
 set` writes, records its checked facts, and the page its mathematics:
