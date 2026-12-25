@@ -349,6 +349,53 @@ def test_explorer_styles_keep_one_family_one_type_scale_and_px_sizes() -> None:
     assert "text-transform: uppercase" not in style
 
 
+def test_book_and_map_reader_use_serif_for_exposition_and_sans_for_chrome() -> None:
+    """Statements, article prose, and the map's reader pane use a serif stack, while controls,
+    navigation, metadata, and the map's chrome stay sans-serif (#747)."""
+    def rule_map(css: str) -> dict[str, dict[str, str]]:
+        rules: dict[str, dict[str, str]] = {}
+        for context, selectors, declarations in _sheet(css):
+            if context:
+                continue
+            for selector in _split(selectors, ","):
+                rules.setdefault(selector.strip(), {}).update(declarations)
+        return rules
+
+    book = rule_map((_ASSETS / "blueprint.css").read_text(encoding="utf-8"))
+    assert "serif" in book[":root"]["--bp-serif"].replace("sans-serif", "")
+    assert "sans-serif" in book[":root"]["--bp-sans"]
+    for selector in (".md-typeset", ".bp-thmheading", ".bp-thmcontent", ".bp-progress-total", ".bp-next-title"):
+        assert book[selector]["font-family"] == "var(--bp-serif)", selector
+    for selector in (
+        "body",
+        ".bp-hero",
+        ".bp-landing-intro.bp-landing-intro",
+        ".bp-legend-grid",
+        ".bp-progress-overview",
+        ".bp-thmcaption",
+        ".bp-mark",
+        ".bp-thmnotes",
+        ".bp-meta",
+        ".md-typeset :is(details.bp-dependencies, details.bp-lean-fold)",
+        ".bp-review",
+    ):
+        assert book[selector]["font-family"] == "var(--bp-sans)", selector
+
+    project_map = rule_map((_ASSETS / "project-map.css").read_text(encoding="utf-8"))
+    assert "serif" in project_map[":root"]["--pm-serif"].replace("sans-serif", "")
+    assert "sans-serif" in project_map[":root"]["--pm-font"]
+    for selector in (".pm-reader h2", ".pm-statement", ".pm-math"):
+        assert project_map[selector]["font-family"] == "var(--pm-serif)", selector
+    for selector in ("body.pm-page", ".pm-title", ".pm-meta", ".pm-card-title", ".pm-card-meta"):
+        assert "var(--pm-font)" in project_map[selector]["font"], selector
+    assert (
+        project_map[".pm-math :is(.bp-thmnotes, .bp-meta, details.bp-dependencies, details.bp-lean-fold, .bp-review)"][
+            "font-family"
+        ]
+        == "var(--pm-font)"
+    )
+
+
 def test_focus_rings_are_one_solid_link_coloured_line() -> None:
     """Focus rings were about 2:1 against the page, and the rail showed focus as hover."""
     rings = [(selectors, declarations["outline"]) for context, selectors, declarations in _sheet(dag_viewer._style())

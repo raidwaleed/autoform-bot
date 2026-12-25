@@ -1,7 +1,9 @@
 /* Material requests 300/400/700 only, and the display sizes here are set in
    600 and 800. Without this the browser synthesises them, which on a
-   geometric face reads as smeared rather than bold. */
-@import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap");
+   geometric face reads as smeared rather than bold. Source Serif 4 supplies
+   the serif face (regular, semibold, bold, and italics) for statements and
+   exposition, with Georgia as the offline fallback. */
+@import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Source+Serif+4:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&display=swap");
 
 /* Facebook's product surfaces, not Material's defaults: the greys are the
    ones Facebook ships in dark mode and the blue is Meta blue, which light
@@ -22,6 +24,9 @@
   --bp-link-hover: #0082FB;
   --bp-blue: #0064E0;
   --bp-radius: 12px;
+  --bp-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --bp-serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --bp-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 [data-md-color-scheme=slate] {
   --bp-fg: #E4E6EB;
@@ -56,19 +61,19 @@
 [data-md-color-scheme=slate][data-md-color-accent] { --md-accent-bg-color: #18191A; }
 [data-md-color-scheme=default] .md-top:is(:hover, :focus) { background-color: var(--bp-link); }
 
-body { font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--bp-fg); }
+body { font-family: var(--bp-sans); color: var(--bp-fg); }
 .md-typeset {
   max-width: 72ch;
-  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--bp-serif);
   line-height: 1.7;
   font-size: 0.8rem;
 }
-/* One family throughout, separated by weight rather than by a second face.
-   Optimistic, Meta's own, is not public; Plus Jakarta Sans is the nearest
-   geometric humanist with the range to carry both display and body. */
-h1, h2, h3, h4, h5, h6 { font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-weight: 700; letter-spacing: -0.021em; }
+/* Serif for mathematical statements and exposition; sans-serif for controls,
+   navigation, search, and headings. Optimistic, Meta's own, is not public;
+   Plus Jakarta Sans is the nearest geometric humanist for UI chrome. */
+h1, h2, h3, h4, h5, h6 { font-family: var(--bp-sans); font-weight: 700; letter-spacing: -0.021em; }
 .md-typeset h1 { font-weight: 800; letter-spacing: -0.032em; }
-code, kbd, pre, samp { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+code, kbd, pre, samp { font-family: var(--bp-mono); }
 code, pre { background: var(--bp-sunken); border-radius: 6px; }
 a, a:visited { color: var(--bp-link); }
 a:hover, a:visited:hover { color: var(--bp-link-hover); text-decoration: underline; }
@@ -112,7 +117,7 @@ a:hover, a:visited:hover { color: var(--bp-link-hover); text-decoration: underli
 .bp-reading-body.md-typeset { max-width: none; }
 .bp-reading-body > .bp-reading-source > :is(p, ul, ol, dl, blockquote) { max-width: 72ch; }
 
-.bp-hero { margin: 0 0 2.5rem; }
+.bp-hero { margin: 0 0 2.5rem; font-family: var(--bp-sans); }
 .bp-hero-kicker {
   margin-top: 1.1rem;
   font-size: 0.68rem;
@@ -214,7 +219,7 @@ a:hover, a:visited:hover { color: var(--bp-link-hover); text-decoration: underli
    hero keeps two plain figures, the share fully proved and what is ready
    to work on, each with its one-line note; module inventories become one
    muted line under them. */
-.bp-landing-intro.bp-landing-intro { margin: 0 6px 18px; font-size: 13px; }
+.bp-landing-intro.bp-landing-intro { margin: 0 6px 18px; font-family: var(--bp-sans); font-size: 13px; }
 .bp-landing-intro.bp-landing-intro .bp-hero { margin: 0; }
 .bp-landing-intro.bp-landing-intro .bp-next-kicker {
   font-size: 12px;
@@ -285,6 +290,7 @@ a:hover, a:visited:hover { color: var(--bp-link-hover); text-decoration: underli
   grid-template-columns: auto auto auto minmax(0, 1fr);
   align-items: baseline;
   gap: 0.5rem 0.9rem;
+  font-family: var(--bp-sans);
   font-size: 0.72rem;
 }
 .bp-legend-label { font-weight: 700; white-space: nowrap; }
@@ -301,7 +307,7 @@ a:hover, a:visited:hover { color: var(--bp-link-hover); text-decoration: underli
    blueprint items, leaving source-wide coverage to the dedicated page. */
 .bp-progress-overview {
   margin: 1.5rem 0 2rem;
-  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--bp-sans);
   padding: 1rem 1.15rem;
   border: 1px solid var(--bp-rule);
   border-radius: 6px;
@@ -312,7 +318,7 @@ a:hover, a:visited:hover { color: var(--bp-link-hover); text-decoration: underli
   font-weight: 600;
   color: var(--bp-muted);
 }
-.bp-progress-total { margin-top: 0.2rem; font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 1.05rem; }
+.bp-progress-total { margin-top: 0.2rem; font-family: var(--bp-serif); font-size: 1.05rem; }
 .bp-progress-states {
   display: flex;
   flex-wrap: wrap;
@@ -329,7 +335,7 @@ a:hover, a:visited:hover { color: var(--bp-link-hover); text-decoration: underli
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--bp-serif);
   font-weight: 700;
   line-height: 150%;
   color: var(--bp-fg);
@@ -338,7 +344,7 @@ a:hover, a:visited:hover { color: var(--bp-link-hover); text-decoration: underli
    it keeps the look of the div it was, under Material's and the site's h4 rules. */
 .bp-thmwrapper > .bp-thmheading { margin: 0; font-size: inherit; letter-spacing: inherit; }
 /* The kind sits on a line of its own above the name, as on the map's reader. */
-.bp-thmcaption { flex-basis: 100%; font-size: 0.72rem; font-weight: 400; line-height: 1.4; color: var(--bp-muted); }
+.bp-thmcaption { flex-basis: 100%; font-family: var(--bp-sans); font-size: 0.72rem; font-weight: 400; line-height: 1.4; color: var(--bp-muted); }
 
 /* With sticky tabs Material renders them inside <header>, so the title, the
    repository link and the tabs are one bar. These rules only remove the seam
@@ -358,19 +364,19 @@ a:hover, a:visited:hover { color: var(--bp-link-hover); text-decoration: underli
   background: var(--bp-surface);
 }
 .bp-next-kicker {
-  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--bp-sans);
   font-size: 0.68rem;
   font-weight: 600;
   color: var(--bp-muted);
 }
-.bp-next-title { font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 1.15rem; margin-top: 0.15rem; }
+.bp-next-title { font-family: var(--bp-serif); font-size: 1.15rem; margin-top: 0.15rem; }
 .bp-next-why, .bp-next-rests {
-  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--bp-sans);
   font-size: 0.85rem;
   color: var(--bp-muted);
   margin-top: 0.2rem;
 }
-.bp-next-actions { font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 0.85rem; margin-top: 0.5rem; }
+.bp-next-actions { font-family: var(--bp-sans); font-size: 0.85rem; margin-top: 0.5rem; }
 
 /* On a graph page the legend hangs off an icon at the end of the lead. It
    opens on hover and on focus, so the button is reachable by keyboard; there
@@ -450,7 +456,7 @@ a:hover, a:visited:hover { color: var(--bp-link-hover); text-decoration: underli
 }
 .bp-permalink {
   margin-left: 0.5rem;
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--bp-mono);
   font-weight: 400;
   text-decoration: none;
   color: var(--bp-muted);
@@ -466,14 +472,14 @@ a:hover, a:visited:hover { color: var(--bp-link-hover); text-decoration: underli
   display: inline-flex;
   align-items: center;
   margin-left: 0.3rem;
-  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--bp-sans);
   font-size: 0.72rem;
   font-weight: 600;
   line-height: 1.5;
 }
 
 .bp-thmcontent {
-  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--bp-serif);
   font-weight: 400;
   line-height: 1.75;
   margin-left: 0.5rem;
@@ -486,14 +492,14 @@ a:hover, a:visited:hover { color: var(--bp-link-hover); text-decoration: underli
 .bp-thmcontent > p:last-child { margin-bottom: 0; }
 
 .bp-thmnotes {
-  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--bp-sans);
   font-size: 0.85rem;
   line-height: 1.7;
   margin: 0.6rem 0 0 2rem;
   color: var(--bp-muted);
 }
 .bp-thmnotes h6 {
-  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--bp-sans);
   font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: normal;
@@ -503,7 +509,7 @@ a:hover, a:visited:hover { color: var(--bp-link-hover); text-decoration: underli
 .bp-thmnotes ul { margin: 0; padding-left: 1.1rem; }
 
 .bp-meta {
-  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--bp-sans);
   font-size: 0.85rem;
   line-height: 1.8;
   margin: 0.6rem 0 0 2rem;
@@ -519,7 +525,7 @@ a:hover, a:visited:hover { color: var(--bp-link-hover); text-decoration: underli
   border-radius: 0;
   box-shadow: none;
   background: none;
-  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--bp-sans);
   font-size: 0.72rem;
   color: var(--bp-muted);
 }
@@ -550,7 +556,7 @@ a:hover, a:visited:hover { color: var(--bp-link-hover); text-decoration: underli
 .bp-dependency-body { margin-top: 0.35rem; color: var(--bp-fg); }
 .bp-review {
   margin: 0.65rem 0 0 2rem;
-  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--bp-sans);
   font-size: 0.82rem;
   color: var(--bp-muted);
 }
@@ -572,7 +578,7 @@ a:hover, a:visited:hover { color: var(--bp-link-hover); text-decoration: underli
 .bp-lean {
   margin: 0 0 0.4rem;
   padding: 0.6rem 0.8rem;
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--bp-mono);
   font-size: 0.78rem;
   line-height: 1.45;
   white-space: pre-wrap;
@@ -646,7 +652,7 @@ mjx-container > svg { max-width: none !important; }
 }
 /* A page or statement published as typed: its text wraps, and nothing in it
    is markup. */
-.bp-as-typed-note { color: var(--bp-muted); font-size: 0.85em; }
+.bp-as-typed-note { font-family: var(--bp-sans); color: var(--bp-muted); font-size: 0.85em; }
 .bp-as-typed { white-space: pre-wrap; overflow-wrap: anywhere; }
 .bp-row { display: flex; gap: 0.75rem; }
 .bp-key {
@@ -661,7 +667,7 @@ mjx-container > svg { max-width: none !important; }
    no Lean has no dots, so its references keep the separators. */
 .bp-dependency-body .bp-ref { display: inline-block; max-width: 100%; margin-right: 0.5rem; }
 .bp-dependency-body .bp-ref[class*=" bp-ref-"] + .bp-ref-sep { display: none; }
-.bp-lean { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+.bp-lean { font-family: var(--bp-mono); }
 .bp-where { color: var(--bp-muted); }
 .bp-missing { color: #b91c1c; }
 [data-md-color-scheme=slate] .bp-missing { color: #ff7b72; }
