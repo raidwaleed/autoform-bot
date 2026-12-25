@@ -41,10 +41,12 @@ from .lean import (
     _name_prefix,
     _unquoted_parts,
     _without_lean_comments,
+    annotation_module_mismatch,
     declaration_names,
     index_failure_message,
     resolve_lean_root,
     snapshot_project_sources,
+    source_module_resolver,
 )
 from .markdown import article_parts as _article_parts
 from .markdown import content_lines as _content_lines
@@ -620,11 +622,13 @@ def _lean_findings(
             )
         ]
     index = snapshot.index
+    module_of = source_module_resolver(index.root)
     spans = _source_spans(index)
     sizes: dict[str, int] = {}
     sources = _SourceLines(snapshot.source_files)
     catalogs: dict[str, tuple[Declaration, ...]] = {}
     wanted_statements: list[AuditWarning] = []
+    module_warnings: list[AuditWarning] = []
     for node_id in sorted(graph.nodes):
         node = graph.nodes[node_id]
         article_path = _relative_path(node.path, graph.blueprint_dir)
@@ -647,6 +651,9 @@ def _lean_findings(
                 findings.append(AuditFinding(article_path, "lean-target-not-found", reason))
             else:
                 resolved.append(declaration)
+        for name, written in node.lean_modules:
+            if (mismatch := annotation_module_mismatch(index, name, written, module_of)) is not None:
+                module_warnings.append(AuditWarning(article_path, "lean-target-module-mismatch", mismatch, ()))
 
         kinds = [_kind(declaration, index) for declaration in resolved]
         expected = _DECLARATION_KEYWORDS.get(status.declaration_command(node.declaration).casefold())
@@ -741,6 +748,7 @@ def _lean_findings(
 
     if warnings is not None:
         warnings.extend(wanted_statements)
+        warnings.extend(module_warnings)
         warnings.extend(_size_warnings(graph, sizes))
         warnings.extend(_catalog_limit_warnings(catalogs, sources, index))
     return findings

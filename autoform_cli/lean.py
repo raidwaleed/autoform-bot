@@ -58,6 +58,9 @@ from itertools import takewhile
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote_from_bytes
 
+# Not tomllib: Lake reads TOML 1.0, and from Python 3.15 tomllib parses 1.1 (see pyproject.toml).
+import tomli
+
 from . import _directory_binding as directory_binding
 from ._fs import directory_path, path_is
 from ._tree_snapshot import (
@@ -2094,6 +2097,66 @@ class SourceLinker:
         return f"{self.repository_url}/blob/{encoded_ref}/{path}#L{declaration.line}"
 
 
+def _lakefile_toml_src_dirs(root: Path) -> tuple[Path, ...]:
+    """The resolved source directories ``lakefile.toml`` declares, deepest first, or empty without one.
+
+    ``lakefile.lean`` takes precedence and is never evaluated here, since that runs project code.
+    """
+    resolved = root.resolve()
+    if os.path.lexists(resolved / "lakefile.lean"):
+        return ()
+    toml_path = resolved / "lakefile.toml"
+    if not path_is(toml_path, stat.S_ISREG):
+        return ()
+    try:
+        config = tomli.loads(toml_path.read_bytes().decode("utf-8"))
+    except (OSError, UnicodeError, tomli.TOMLDecodeError, RecursionError, ValueError):
+        return ()
+    package_src = (resolved / str(config.get("srcDir", "."))).resolve()
+    dirs: list[Path] = []
+    entries = config.get("lean_lib", [])
+    if isinstance(entries, list):
+        for entry in entries:
+            if isinstance(entry, dict) and isinstance(entry.get("name"), str):
+                dirs.append((package_src / str(entry.get("srcDir", "."))).resolve())
+    dirs.append(package_src)
+    return tuple(sorted(dict.fromkeys(dirs), key=lambda path: len(path.parts), reverse=True))
+
+
+def source_module_resolver(root: Path) -> Callable[[Path], str]:
+    """Return a function mapping a ``.lean`` path relative to *root* to its Lean module name."""
+    resolved_root = root.resolve()
+    src_dirs = _lakefile_toml_src_dirs(resolved_root)
+
+    def module_of(path: Path) -> str:
+        full = (resolved_root / path).resolve()
+        for src_dir in src_dirs:
+            if full != src_dir and full.is_relative_to(src_dir):
+                return ".".join(full.relative_to(src_dir).with_suffix("").parts)
+        return ".".join(path.with_suffix("").parts)
+
+    return module_of
+
+
+def annotation_module_mismatch(
+    index: SourceIndex,
+    name: str,
+    written: str,
+    module_of: Callable[[Path], str],
+) -> str | None:
+    """Return a warning message when *written* differs from the module of the declaration *index* selected."""
+    declaration = index.find(name.strip())
+    if declaration is None:
+        return None
+    actual = module_of(declaration.path)
+    if actual == written:
+        return None
+    return (
+        f"annotation module for {name.strip()} is {written!r}, "
+        f"but the index selected {actual} ({declaration.path.as_posix()}:{declaration.line})"
+    )
+
+
 __all__ = [
     "IndexedSourceSnapshot",
     "Alias",
@@ -2107,6 +2170,7 @@ __all__ = [
     "REVIEW_PACKET_SCHEMA",
     "SourceIndex",
     "SourceLinker",
+    "annotation_module_mismatch",
     "bind_project_source_snapshot",
     "bound_names",
     "declaration_names",
@@ -2117,4 +2181,5 @@ __all__ = [
     "index_project",
     "resolve_lean_root",
     "snapshot_project_sources",
+    "source_module_resolver",
 ]

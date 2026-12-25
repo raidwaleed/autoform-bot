@@ -54,10 +54,12 @@ from .impact import (
 )
 from .lean import (
     _name_prefix,
+    annotation_module_mismatch,
     declaration_names,
     index_failure_message,
     resolve_lean_root,
     snapshot_project_sources,
+    source_module_resolver,
 )
 from .lean_probe import DEFAULT_PROBE_TIMEOUT
 from .library.citations import library_citation_warnings
@@ -509,6 +511,12 @@ def _check(args: argparse.Namespace) -> int:
         if missing:
             return 1
         print(f"    {len(graph.lean_names())} declaration name(s) resolved in the Lean sources")
+        module_of = source_module_resolver(index.root)
+        for node_id in sorted(graph.nodes):
+            node = graph.nodes[node_id]
+            for name, written in node.lean_modules:
+                if (mismatch := annotation_module_mismatch(index, name, written, module_of)) is not None:
+                    source_warnings.append(f"{node.id}: {mismatch}")
     for omission in projection_omissions(graph):
         print(f"warning: {omission}")
     for omission in atlas_omissions(graph):

@@ -91,6 +91,9 @@ class Links:
     #: The files holding each annotated article's annotations, as ``links/...`` in the order read, by its resolved
     #: path: the articles of ``facts``.
     files: dict[Path, tuple[str, ...]]
+    #: Each annotated article's own Lean ends that record ``location.module``, as ``(declaration, module)`` pairs
+    #: in order read, by its resolved path.
+    lean_modules: dict[Path, tuple[tuple[str, str], ...]]
 
 
 def moved(blueprint: Path, links: Links | None) -> bool:
@@ -140,7 +143,7 @@ def read_links(blueprint: Path, articles: dict[Path, str]) -> Links | None:
             drops.add(f"a folder spelled other than {LINKS_DIR} is not read; {rename}", spellings[0])
         else:
             return None
-        return Links({}, drops, None, {})
+        return Links({}, drops, None, {}, {})
     contents, broken = _walk(folder, drops)
     digest = hashlib.sha256(b"autoform-links/v1\0")
     # A defaults file that cannot be used changes facts with no byte read, so its folder counts, marked by a NUL no
@@ -178,11 +181,16 @@ def read_links(blueprint: Path, articles: dict[Path, str]) -> Links | None:
         else:
             about = "no roadmap article"
         drops.add(f"annotations about {about} are left out", place)
-    facts = {
-        path: _facts(articles[path], entries, project, drops)
-        for path, entries in sorted(grouped.items(), key=lambda item: articles[item[0]])
-    }
-    return Links(facts, drops, digest.hexdigest(), {path: tuple(names) for path, names in files.items()})
+    facts: dict[Path, dict[str, str]] = {}
+    lean_modules: dict[Path, tuple[tuple[str, str], ...]] = {}
+    for path, entries in sorted(grouped.items(), key=lambda item: articles[item[0]]):
+        article_facts, modules = _facts(articles[path], entries, project, drops)
+        facts[path] = article_facts
+        if modules:
+            lean_modules[path] = modules
+    return Links(
+        facts, drops, digest.hexdigest(), {path: tuple(names) for path, names in files.items()}, lean_modules
+    )
 
 
 def scan(blueprint: Path) -> list[str]:
@@ -353,10 +361,14 @@ def _mathlib(uri: Any) -> bool:
     return isinstance(uri, str) and re.split("[?#]", uri)[0].removesuffix("/").removesuffix(".git") == MATHLIB
 
 
-def _facts(node_id: str, entries: list[tuple[dict[str, Any], str]], project: str, drops: Drops) -> dict[str, str]:
-    """The frontmatter one article's annotations amount to, leaving out, with a warning, what cannot hold."""
+def _facts(
+    node_id: str, entries: list[tuple[dict[str, Any], str]], project: str, drops: Drops
+) -> tuple[dict[str, str], tuple[tuple[str, str], ...]]:
+    """The frontmatter one article's annotations amount to, leaving out, with a warning, what cannot hold,
+    and each ``(declaration, module)`` pair recorded on an own Lean end."""
     facts: dict[str, str] = {}
     own: list[tuple[str, Any]] = []
+    own_modules: list[tuple[str, str]] = []
     mathlib_names: list[str] = []
     stated_elsewhere = False
 
@@ -423,6 +435,9 @@ def _facts(node_id: str, entries: list[tuple[dict[str, Any], str]], project: str
                 pass  # left out, with a warning
             elif _local(end.get("uri"), base) == project:
                 own.append((name, end.get("role")))
+                module = location.get("module")
+                if module is not None and (written := text(module, "location.module")):
+                    own_modules.append((name, written))
                 continue
             elif _mathlib(end.get("uri")):
                 mathlib_names.append(name)
@@ -477,4 +492,4 @@ def _facts(node_id: str, entries: list[tuple[dict[str, Any], str]], project: str
     if "catalog" in facts and DECLARATION_KEYS & facts.keys():
         del facts["catalog"]
         drops.add("catalog is left out beside a kind or a Mathlib link", node_id)
-    return facts
+    return facts, tuple(dict.fromkeys(own_modules))

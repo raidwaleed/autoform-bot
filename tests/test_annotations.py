@@ -16,6 +16,7 @@ from literature_links import discovery
 from autoform_cli import debrief
 from autoform_cli.__main__ import main
 from autoform_cli.annotations import Drops, _annotations, _walk
+from autoform_cli.audit import audit_blueprint
 from autoform_cli.graph import UNREAD_FACTS, load_graph
 from autoform_cli.review import ReviewError
 from autoform_cli.runtime import load_runtime_graph
@@ -745,3 +746,157 @@ def test_literature_links_is_imported_only_for_a_folder(tmp_path: Path) -> None:
     assert subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True).stdout == "False\n"
     _links(blueprint, {})
     assert subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True).stdout == "True\n"
+
+
+def test_own_end_module_warns_when_it_differs_from_the_selected_declaration(tmp_path: Path, capsys) -> None:
+    # A private copy in Groups/Private.lean and a public declaration in Groups/Public.lean: the index selects the
+    # public one, so an annotation naming Groups.Private warns without failing (#601).
+    (tmp_path / "Groups").mkdir()
+    (tmp_path / "Groups" / "Public.lean").write_text(
+        "namespace Groups\ntheorem lagrange : True := trivial\nend Groups\n", encoding="utf-8"
+    )
+    (tmp_path / "Groups" / "Private.lean").write_text(
+        "namespace Groups\nprivate theorem lagrange : True := trivial\nend Groups\n", encoding="utf-8"
+    )
+    blueprint = _blueprint(tmp_path, {"matching": None, "mismatched": None, "bad_module": None, "catalog": None})
+    (blueprint / "sources").mkdir()
+    (blueprint / "sources" / "catalog-ledger.md").write_text("# Catalog ledger\n\n- `Groups.lagrange`\n", encoding="utf-8")
+    (blueprint / "roadmap" / "catalog.md").write_text(
+        "# catalog\n\nA module inventory.\n\n## Sources\n\n- [Catalog ledger](../sources/catalog-ledger.md)\n\n"
+        "## Depends on\n\nNo prerequisites.\n",
+        encoding="utf-8",
+    )
+    (blueprint / "coverage" / "README.md").write_text(
+        "# Coverage\n\n| Area | Coverage | Evidence |\n| --- | --- | --- |\n"
+        "| Narrative | OUT | No target |\n| Catalog | INVENTORIED | [catalog](../roadmap/catalog.md) |\n",
+        encoding="utf-8",
+    )
+    _links(
+        blueprint,
+        {
+            "all.jsonl": [
+                _about(
+                    "matching",
+                    kind="theorem",
+                    status="formalized",
+                    object=[{"location": {"declaration": "Groups.lagrange", "module": "Groups.Public"}}],
+                ),
+                _about(
+                    "mismatched",
+                    kind="theorem",
+                    status="formalized",
+                    object=[{"location": {"declaration": "Groups.lagrange", "module": "Groups.Private"}}],
+                ),
+                _about(
+                    "bad_module",
+                    kind="theorem",
+                    status="formalized",
+                    object=[{"location": {"declaration": "Groups.lagrange", "module": ""}}],
+                ),
+                _about(
+                    "catalog",
+                    status="formalized",
+                    object=[{"location": {"declaration": "Groups.lagrange", "module": "Groups.Private"}}],
+                    extensions={"org.autoform": {"catalog": "module"}},
+                ),
+            ]
+        },
+    )
+
+    assert main(["check", str(blueprint), "--lean-root", str(tmp_path), "--no-site-warnings"]) == 0
+    out = capsys.readouterr().out
+    expected = (
+        "annotation module for Groups.lagrange is 'Groups.Private', "
+        "but the index selected Groups.Public (Groups/Public.lean:2)"
+    )
+    assert f"warning: mismatched: {expected}" in out
+    assert f"warning: catalog: {expected}" in out
+    assert "warning: matching:" not in out
+    assert "annotation values Autoform does not accept are left out (1): bad_module (location.module)" in out
+
+    result = audit_blueprint(blueprint, lean_root=tmp_path)
+    assert result.clean
+    module_warnings = [w for w in result.warnings if w.code == "lean-target-module-mismatch"]
+    assert [(w.article_path, w.message) for w in module_warnings] == [
+        ("roadmap/catalog.md", expected),
+        ("roadmap/mismatched.md", expected),
+    ]
+
+
+def test_own_end_module_skips_missing_and_ambiguous_declarations(tmp_path: Path) -> None:
+    (tmp_path / "Groups").mkdir()
+    (tmp_path / "Groups" / "One.lean").write_text("theorem dup : True := trivial\n", encoding="utf-8")
+    (tmp_path / "Groups" / "Two.lean").write_text("theorem dup : True := trivial\n", encoding="utf-8")
+    blueprint = _blueprint(tmp_path, {"missing": None, "ambiguous": None})
+    _links(
+        blueprint,
+        {
+            "all.jsonl": [
+                _about(
+                    "missing",
+                    kind="theorem",
+                    object=[{"location": {"declaration": "Groups.absent", "module": "Groups.Other"}}],
+                ),
+                _about(
+                    "ambiguous",
+                    kind="theorem",
+                    object=[{"location": {"declaration": "dup", "module": "Groups.One"}}],
+                ),
+            ]
+        },
+    )
+
+    result = audit_blueprint(blueprint, lean_root=tmp_path)
+    assert {f.code for f in result.findings} == {"lean-target-not-found", "lean-target-ambiguous"}
+    assert [w for w in result.warnings if w.code == "lean-target-module-mismatch"] == []
+
+
+def test_own_end_module_respects_lakefile_toml_src_dir(tmp_path: Path, capsys) -> None:
+    (tmp_path / "lakefile.toml").write_text(
+        'name = "Groups"\nsrcDir = "src"\n\n[[lean_lib]]\nname = "Groups"\n\n'
+        '[[lean_lib]]\nname = "Extra"\nsrcDir = "extra"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "src" / "Groups").mkdir(parents=True)
+    (tmp_path / "src" / "Groups" / "Public.lean").write_text(
+        "namespace Groups\ntheorem lagrange : True := trivial\nend Groups\n", encoding="utf-8"
+    )
+    (tmp_path / "src" / "extra" / "Extra").mkdir(parents=True)
+    (tmp_path / "src" / "extra" / "Extra" / "Helper.lean").write_text(
+        "namespace Extra\ntheorem helper : True := trivial\nend Extra\n", encoding="utf-8"
+    )
+    blueprint = _blueprint(tmp_path, {"ok_main": None, "ok_extra": None, "wrong_prefix": None})
+    _links(
+        blueprint,
+        {
+            "all.jsonl": [
+                _about(
+                    "ok_main",
+                    kind="theorem",
+                    status="formalized",
+                    object=[{"location": {"declaration": "Groups.lagrange", "module": "Groups.Public"}}],
+                ),
+                _about(
+                    "ok_extra",
+                    kind="theorem",
+                    status="formalized",
+                    object=[{"location": {"declaration": "Extra.helper", "module": "Extra.Helper"}}],
+                ),
+                _about(
+                    "wrong_prefix",
+                    kind="theorem",
+                    status="formalized",
+                    object=[{"location": {"declaration": "Groups.lagrange", "module": "src.Groups.Public"}}],
+                ),
+            ]
+        },
+    )
+
+    assert main(["check", str(blueprint), "--lean-root", str(tmp_path), "--no-site-warnings"]) == 0
+    out = capsys.readouterr().out
+    assert "warning: ok_main:" not in out
+    assert "warning: ok_extra:" not in out
+    assert (
+        "warning: wrong_prefix: annotation module for Groups.lagrange is 'src.Groups.Public', "
+        "but the index selected Groups.Public (src/Groups/Public.lean:2)"
+    ) in out

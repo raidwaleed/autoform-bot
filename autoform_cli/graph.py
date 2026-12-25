@@ -204,6 +204,9 @@ class Node:
     #: written: ``review check`` reports a value that is not the current hash,
     #: malformed or not, so loading never refuses one.
     review_approved: str | None = None
+    #: Each ``(declaration, module)`` pair from an own ``lean`` annotation end that records ``location.module``,
+    #: checked against the declaration the Lean source index selects (#601).
+    lean_modules: tuple[tuple[str, str], ...] = ()
 
     @property
     def formalizable(self) -> bool:
@@ -555,6 +558,7 @@ def load_graph(blueprint_dir: str | Path, *, frontmatter_facts: bool = False, si
             area=metadata.get("area"),
             recorded_area=metadata.get("area"),
             review_approved=metadata.get("review_approved"),
+            lean_modules=() if links is None else links.lean_modules.get(parsed_node.path, ()),
         )
 
     for node_id, area in _atlas_assignments(blueprint, nodes)[0].items():
