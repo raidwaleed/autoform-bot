@@ -66,3 +66,87 @@ def test_an_annotated_reference_keeps_its_titles_math_and_code_and_escapes_its_t
     assert "".join(plain.itertext()) == "".join(annotated.itertext())
     assert '&quot;quoted&quot; &amp; rings' in annotated_markup and plain_markup.split(">", 1)[1] in annotated_markup
     assert graph == before
+
+
+@pytest.mark.parametrize(
+    ("lead", "should_split"),
+    [
+        ("**Proof.** Write $n = 2k$.", True),
+        ("**Proof**. Write $n = 2k$.", True),
+        ("**Proof sketch.** Write $n = 2k$.", True),
+        ("**Proof sketch**. Write $n = 2k$.", True),
+        ("**Proof (by induction).** Base case.", True),
+        ("**Proof** (by induction). Base case.", True),
+        ("**Proof sketch (outline).** Step 1.", True),
+        ("**Proof sketch** (outline). Step 1.", True),
+        ("**Remark.** Assumes $n > 0$.", False),
+        ("**Proof** without a period stays.", False),
+        ("> **Proof.** Quoted stays.", False),
+    ],
+)
+def test_split_proof_sketch_markdown_and_converted(lead: str, should_split: bool) -> None:
+    claim = "If $n$ is even, then $4$ divides $n^2$."
+    body = f"{claim}\n\n{lead}"
+    md_claim, md_sketch = statement_box._split_markdown_proof_sketch(body)
+    if should_split:
+        assert md_claim == claim
+        assert md_sketch == lead
+    else:
+        assert md_claim == body
+        assert md_sketch == ""
+
+    rendered, _, _ = statement_box._convert_body(body)
+    html_claim, html_sketch = statement_box._split_converted_proof_sketch(rendered)
+    if should_split:
+        assert "divides" in html_claim and "Proof" not in html_claim
+        assert "Proof" in html_sketch
+    else:
+        assert html_claim == rendered and html_sketch == ""
+
+
+def test_proof_sketch_without_preceding_claim_stays_in_box() -> None:
+    only_proof = "**Proof sketch.** Direct calculation."
+    assert statement_box._split_markdown_proof_sketch(only_proof) == (only_proof, "")
+    rendered, _, _ = statement_box._convert_body(only_proof)
+    assert statement_box._split_converted_proof_sketch(rendered) == (rendered, "")
+
+
+def test_proof_sketch_renders_upright_below_statement_box_while_pipeline_keeps_full_span(tmp_path: Path) -> None:
+    from autoform_cli.lean import SourceIndex, SourceLinker
+    from autoform_cli.markdown import statement_and_notes
+
+    roadmap = tmp_path / "roadmap"
+    roadmap.mkdir()
+    (roadmap / "README.md").write_text("# Chapter\n\n- [Even square](even.md)\n", encoding="utf-8")
+    article_text = (
+        "# Even square\n\n"
+        "If $n$ is even, then $4$ divides $n^2$.\n\n"
+        "**Proof sketch.** Write $n = 2k$; then $n^2 = 4k^2$.\n\n"
+        "## Remarks\n\nA note.\n"
+    )
+    (roadmap / "even.md").write_text(article_text, encoding="utf-8")
+    graph = load_graph(tmp_path)
+    full_statement, notes = statement_and_notes(article_text)
+    assert "**Proof sketch.**" in full_statement
+
+    markup, _, _ = statement_box._render_environment(
+        graph.nodes["even"],
+        anchor="even",
+        graph=graph,
+        statuses=status.derive(graph),
+        used_by={"even": []},
+        informally_used_by={"even": []},
+        formalizing={},
+        linker=SourceLinker(SourceIndex(root=tmp_path, declarations={}, source_digest="")),
+        links={"even": "even.html"},
+        repo_root=tmp_path,
+        statements={"even": (full_statement, notes)},
+        reviews={},
+    )
+    thm_start = markup.index('<div class="bp-thmcontent"')
+    notes_start = markup.index('<div class="bp-thmnotes"')
+    thm_box = markup[thm_start:notes_start]
+    notes_box = markup[notes_start:]
+    assert "divides" in thm_box and "Proof sketch" not in thm_box
+    assert "**Proof sketch.**" in notes_box and "A note." in notes_box
+

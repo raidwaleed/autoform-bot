@@ -6,6 +6,7 @@ from __future__ import annotations
 import html
 import re
 from collections.abc import Mapping
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote
 
@@ -54,9 +55,15 @@ def _render_environment(
         statement, remainder = (
             _protect_markdown_in_html(part, references=references, force=True) for part in (statement, remainder)
         )
+        statement, proof_sketch = _split_converted_proof_sketch(statement)
+        if proof_sketch:
+            remainder = f"{proof_sketch}\n\n{remainder}" if remainder else proof_sketch
         # Only once converted: inside a container, an author's "<" could close it.
         remainder = _isolate_converted_headings(remainder)
     else:
+        statement, proof_sketch = _split_markdown_proof_sketch(statement)
+        if proof_sketch:
+            remainder = f"{proof_sketch}\n\n{remainder}" if remainder else proof_sketch
         remainder = _isolate_notes_headings(remainder)
 
     code_links, implementation_rows, linked, unresolved = _lean_presentation(node, linker)
@@ -151,6 +158,99 @@ def _render_environment(
         lines.extend(["", reviews[node.id], ""])
     lines.append("</div>")
     return "\n".join(lines), linked, unresolved
+
+
+#: A top-level Markdown paragraph opening with ``**Proof.**`` or ``**Proof sketch.**`` (period inside or outside bold,
+#: optional parenthetical). ``**Remark.**`` intentionally does not match.
+_PROOF_LEAD_MD = re.compile(
+    r"^[ ]{0,3}(?P<delim>\*\*|__)Proof(?: [Ss]ketch)?(?: \([^)\n]+\))?"
+    r"(?:\.(?P=delim)|(?P=delim)(?: \([^)\n]+\))?\.)(?=\s|$)"
+)
+_FENCE_OPEN = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})")
+_PROOF_LEAD_HTML = re.compile(
+    r"<strong>Proof(?: [Ss]ketch)?(?: \([^)<\n]+\))?"
+    r"(?:\.</strong>|</strong>(?: \([^)<\n]+\))?\.)(?=\s|$|<)"
+)
+_VOID_HTML_ELEMENTS = frozenset({
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr",
+})
+
+
+def _split_markdown_proof_sketch(text: str) -> tuple[str, str]:
+    """Split a Markdown statement before its first top-level ``**Proof.**`` or ``**Proof sketch.**`` paragraph when a
+    claim precedes it. Display only: the rest of the pipeline keeps the full span."""
+    if not text:
+        return text, ""
+    lines = text.splitlines(keepends=True)
+    fence_char = ""
+    fence_len = 0
+    saw_claim = False
+    after_blank = True
+    offset = 0
+    for line in lines:
+        stripped = line.strip()
+        if fence_char:
+            if (
+                re.match(rf"^[ ]{{0,3}}{re.escape(fence_char)}{{{fence_len},}}[ \t]*$", line.rstrip("\r\n"))
+            ):
+                fence_char = ""
+                fence_len = 0
+            offset += len(line)
+            continue
+        if not stripped:
+            after_blank = True
+            offset += len(line)
+            continue
+        if after_blank and saw_claim and _PROOF_LEAD_MD.match(line):
+            return text[:offset].rstrip(), text[offset:].lstrip()
+        fence = _FENCE_OPEN.match(line)
+        if fence is not None and (fence.group(1)[0] == "~" or "`" not in line[fence.end():]):
+            fence_char = fence.group(1)[0]
+            fence_len = len(fence.group(1))
+        saw_claim = True
+        after_blank = False
+        offset += len(line)
+    return text, ""
+
+
+class _FirstProofParagraph(HTMLParser):
+    """Find the character offset of the first top-level ``<p>`` that opens with a proof lead-in after a claim."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(convert_charrefs=False)
+        self._text = text
+        self._line_starts = [0]
+        for line in text.splitlines(keepends=True):
+            self._line_starts.append(self._line_starts[-1] + len(line))
+        self._depth = 0
+        self.split_at: int | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag_lower = tag.lower()
+        if self.split_at is None and self._depth == 0 and tag_lower == "p":
+            line, col = self.getpos()
+            offset = self._line_starts[line - 1] + col
+            start_tag = self.get_starttag_text() or ""
+            if self._text[:offset].strip() and _PROOF_LEAD_HTML.match(self._text, offset + len(start_tag)):
+                self.split_at = offset
+        if tag_lower not in _VOID_HTML_ELEMENTS:
+            self._depth += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() not in _VOID_HTML_ELEMENTS and self._depth > 0:
+            self._depth -= 1
+
+
+def _split_converted_proof_sketch(rendered: str) -> tuple[str, str]:
+    """Split already-converted statement HTML before its first top-level proof paragraph when a claim precedes it."""
+    if not rendered:
+        return rendered, ""
+    finder = _FirstProofParagraph(rendered)
+    finder.feed(rendered)
+    finder.close()
+    if finder.split_at is None:
+        return rendered, ""
+    return rendered[: finder.split_at].rstrip(), rendered[finder.split_at :].lstrip()
 
 
 #: A heading of a card's notes as the body converter writes it, on a line of its own.

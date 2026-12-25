@@ -23,7 +23,9 @@ set` writes, records its checked facts, and the page its mathematics:
 ```markdown
 # Separating hyperplane theorem
 
-State the intended result and proof sketch here.
+State the intended result here.
+
+**Proof sketch.** Optional proof sketch; the site sets it upright below the box.
 
 ## Depends on
 

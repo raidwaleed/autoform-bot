@@ -83,7 +83,7 @@ Judge the mathematical plan, not the Lean proof quality.
 - Titles name the mathematics, not a declaration, and with paths, source links
   and proof sketches show a contributor the intended change without other pages.
 - Each statement uses standard notation, gives context for each symbol, says
-  what the result is for, and contains no proof steps.
+  what the result is for, and keeps any proof sketch in its own `**Proof sketch.**` paragraph.
 - Recorded facts assert only what was verified; readiness and completion remain
   derived from the DAG.
 - Uncertainty, Mathlib candidates, and unresolved source questions are explicit.
