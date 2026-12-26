@@ -6,8 +6,11 @@ from __future__ import annotations
 import html
 import re
 from collections.abc import Mapping
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote
+
+import html5lib
 
 from .. import status
 from .._fs import relative as _relative
@@ -54,9 +57,15 @@ def _render_environment(
         statement, remainder = (
             _protect_markdown_in_html(part, references=references, force=True) for part in (statement, remainder)
         )
+        statement, proof = _split_converted_proof_sketch(statement)
+        if proof:
+            remainder = f"{proof}\n\n{remainder}" if remainder else proof
         # Only once converted: inside a container, an author's "<" could close it.
         remainder = _isolate_converted_headings(remainder)
     else:
+        statement, proof = _split_markdown_proof_sketch(statement)
+        if proof:
+            remainder = f"{proof}\n\n{remainder}" if remainder else proof
         remainder = _isolate_notes_headings(remainder)
 
     code_links, implementation_rows, linked, unresolved = _lean_presentation(node, linker)
@@ -151,6 +160,260 @@ def _render_environment(
         lines.extend(["", reviews[node.id], ""])
     lines.append("</div>")
     return "\n".join(lines), linked, unresolved
+
+
+#: Opening label of a proof-sketch paragraph split out below the theorem box (#908).
+_PROOF_LABEL = re.compile(r"Proof(?:\s+sketch)?", re.IGNORECASE)
+_PROOF_CANDIDATE_LINE = re.compile(r"^ {0,3}(?:\*\*|__)(proof)", re.IGNORECASE)
+_VOID_TAGS = frozenset(
+    {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+)
+_CLOSES_P = frozenset(
+    {
+        "address", "article", "aside", "blockquote", "details", "div", "dl", "fieldset", "figcaption", "figure",
+        "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "main", "menu", "nav", "ol",
+        "p", "pre", "section", "table", "ul",
+    }
+)
+_NON_CLAIM_TAGS = frozenset({"script", "style", "template", "noscript"})
+
+
+def _consume_parenthetical(text: str, start: int) -> int | None:
+    """Advance past optional whitespace and one balanced ``(...)`` group starting at *start*."""
+    index = start
+    while index < len(text) and text[index].isspace():
+        index += 1
+    if index >= len(text) or text[index] != "(":
+        return None
+    depth = 0
+    while index < len(text):
+        char = text[index]
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        index += 1
+    return None
+
+
+def _is_proof_paragraph_html(paragraph_html: str, *, sentinel: re.Pattern[str] | None = None) -> bool:
+    """Whether *paragraph_html* opens with ``**Proof.**`` or ``**Proof sketch.**`` (optional parenthetical)."""
+    fragment = html5lib.parseFragment(paragraph_html, treebuilder="etree", namespaceHTMLElements=False)
+    paragraph = next((child for child in fragment if child.tag == "p"), None)
+    if paragraph is None or (paragraph.text or "").strip():
+        return False
+    if len(paragraph) == 0 or paragraph[0].tag != "strong":
+        return False
+    strong = paragraph[0]
+    head = strong.text or ""
+    if sentinel is not None:
+        head = sentinel.sub("", head)
+    if _PROOF_LABEL.match(head) is None:
+        return False
+    bold_text = "".join(strong.itertext())
+    if sentinel is not None:
+        bold_text = sentinel.sub("", bold_text)
+    after_text = (strong.tail or "") + "".join("".join(sib.itertext()) + (sib.tail or "") for sib in list(paragraph)[1:])
+    match = _PROOF_LABEL.match(bold_text)
+    if match is None:
+        return False
+    pos = match.end()
+    paren_in_bold = _consume_parenthetical(bold_text, pos)
+    end_in_bold = paren_in_bold if paren_in_bold is not None else pos
+    if bold_text[end_in_bold:] == "." and (not after_text or after_text[0].isspace()):
+        return True
+    if end_in_bold == len(bold_text) and after_text.startswith(".") and (
+        len(after_text) == 1 or after_text[1].isspace()
+    ):
+        return True
+    if pos == len(bold_text):
+        paren_after = _consume_parenthetical(after_text, 0)
+        if (
+            paren_after is not None
+            and after_text[paren_after : paren_after + 1] == "."
+            and (len(after_text) == paren_after + 1 or after_text[paren_after + 1].isspace())
+        ):
+            return True
+    return False
+
+
+class _TopLevelProofFinder(HTMLParser):
+    """Locate the first top-level proof-sketch paragraph after a claim in converted statement HTML."""
+
+    def __init__(self, rendered: str, *, sentinel: re.Pattern[str] | None = None) -> None:
+        super().__init__(convert_charrefs=False)
+        self.rendered = rendered
+        self.sentinel = sentinel
+        self.line_starts = [0]
+        at = -1
+        while (at := rendered.find("\n", at + 1)) >= 0:
+            self.line_starts.append(at + 1)
+        self.stack: list[str] = []
+        self.has_claim = False
+        self.candidate_p_start: int | None = None
+        self.first_p_has_content = False
+        self.split_at: int | None = None
+
+    def _offset(self) -> int:
+        lineno, col = self.getpos()
+        return self.line_starts[lineno - 1] + col
+
+    def _finish_p(self, end_offset: int) -> None:
+        if self.candidate_p_start is not None:
+            if _is_proof_paragraph_html(self.rendered[self.candidate_p_start:end_offset], sentinel=self.sentinel):
+                self.split_at = self.candidate_p_start
+            else:
+                self.has_claim = True
+                self.candidate_p_start = None
+        elif self.first_p_has_content:
+            self.has_claim = True
+
+    def _close_open_p_if_needed(self, tag: str, pos: int) -> None:
+        if self.stack and self.stack[-1] == "p" and tag in _CLOSES_P:
+            if len(self.stack) == 1:
+                self._finish_p(pos)
+            self.stack.pop()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self.split_at is not None:
+            return
+        lower = tag.lower()
+        pos = self._offset()
+        self._close_open_p_if_needed(lower, pos)
+        if self.split_at is not None:
+            return
+        if not self.stack:
+            classes = (dict(attrs).get("class") or "").split()
+            if lower == "div" and "bp-body-link-validation" in classes:
+                self.stack.append(lower)
+            elif lower == "p":
+                if self.has_claim:
+                    self.candidate_p_start = pos
+                else:
+                    self.first_p_has_content = False
+                self.stack.append(lower)
+            else:
+                if lower not in _NON_CLAIM_TAGS:
+                    self.has_claim = True
+                if lower not in _VOID_TAGS:
+                    self.stack.append(lower)
+        else:
+            if len(self.stack) == 1 and self.stack[0] == "p" and not self.has_claim:
+                self.first_p_has_content = True
+            if lower not in _VOID_TAGS:
+                self.stack.append(lower)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self.split_at is not None:
+            return
+        lower = tag.lower()
+        pos = self._offset()
+        self._close_open_p_if_needed(lower, pos)
+        if self.split_at is not None:
+            return
+        if not self.stack:
+            if lower not in _NON_CLAIM_TAGS:
+                self.has_claim = True
+        elif len(self.stack) == 1 and self.stack[0] == "p" and not self.has_claim:
+            self.first_p_has_content = True
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.split_at is not None:
+            return
+        lower = tag.lower()
+        if lower not in self.stack:
+            return
+        while self.stack:
+            popped = self.stack.pop()
+            if popped == lower:
+                break
+        if not self.stack and lower == "p":
+            pos = self._offset()
+            gt = self.rendered.find(">", pos)
+            end_offset = len(self.rendered) if gt < 0 else gt + 1
+            self._finish_p(end_offset)
+
+    def handle_data(self, data: str) -> None:
+        if self.split_at is not None or not data.strip():
+            return
+        if not self.stack:
+            self.has_claim = True
+        elif len(self.stack) == 1 and self.stack[0] == "p" and not self.has_claim:
+            self.first_p_has_content = True
+
+    def handle_entityref(self, name: str) -> None:
+        if self.split_at is not None:
+            return
+        if not self.stack:
+            self.has_claim = True
+        elif len(self.stack) == 1 and self.stack[0] == "p" and not self.has_claim:
+            self.first_p_has_content = True
+
+    def handle_charref(self, name: str) -> None:
+        self.handle_entityref(name)
+
+
+def _split_converted_proof_sketch(
+    rendered: str, *, sentinel: re.Pattern[str] | None = None
+) -> tuple[str, str]:
+    """Split converted statement HTML before its first top-level proof-sketch paragraph after a claim."""
+    lowered = rendered.lower()
+    if "<p" not in lowered or "strong>" not in lowered or "proof" not in lowered:
+        return rendered, ""
+    finder = _TopLevelProofFinder(rendered, sentinel=sentinel)
+    finder.feed(rendered)
+    finder.close()
+    if finder.split_at is None and finder.candidate_p_start is not None:
+        finder._finish_p(len(rendered))
+    if finder.split_at is None:
+        return rendered, ""
+    return rendered[: finder.split_at].rstrip(), rendered[finder.split_at :].lstrip("\n")
+
+
+def _split_markdown_proof_sketch(statement: str) -> tuple[str, str]:
+    """Split plain Markdown before its first top-level proof-sketch paragraph after a claim."""
+    lines = statement.split("\n")
+    candidate_lines: list[int] = []
+    marked_lines: list[str] = []
+    used = set(statement)
+    free = (chr(point) for point in range(0xE000, 0xF900) if chr(point) not in used)
+    open_mark: str | None = None
+    close_mark: str | None = None
+    for line_no, line in enumerate(lines):
+        match = _PROOF_CANDIDATE_LINE.match(line)
+        if match is None:
+            marked_lines.append(line)
+            continue
+        if open_mark is None or close_mark is None:
+            open_mark, close_mark = next(free), next(free)
+        candidate_index = len(candidate_lines)
+        candidate_lines.append(line_no)
+        end = match.end(1)
+        marked_lines.append(f"{line[:end]}{open_mark}{candidate_index}{close_mark}{line[end:]}")
+    if not candidate_lines or open_mark is None or close_mark is None:
+        return statement, ""
+    try:
+        rendered, _, _ = _convert_body("\n".join(marked_lines))
+    except RecursionError:
+        return statement, ""
+    sentinel = re.compile(f"{re.escape(open_mark)}(\\d+){re.escape(close_mark)}")
+    _, proof_html = _split_converted_proof_sketch(rendered, sentinel=sentinel)
+    if not proof_html:
+        return statement, ""
+    fragment = html5lib.parseFragment(proof_html, treebuilder="etree", namespaceHTMLElements=False)
+    paragraph = next((child for child in fragment if child.tag == "p"), None)
+    if paragraph is None or len(paragraph) == 0 or paragraph[0].tag != "strong":
+        return statement, ""
+    found = sentinel.search(paragraph[0].text or "")
+    if found is None:
+        return statement, ""
+    split_line = candidate_lines[int(found.group(1))]
+    claim = "\n".join(lines[:split_line]).rstrip()
+    if not claim:
+        return statement, ""
+    return claim, "\n".join(lines[split_line:])
 
 
 #: A heading of a card's notes as the body converter writes it, on a line of its own.

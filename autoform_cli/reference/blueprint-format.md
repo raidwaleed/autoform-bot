@@ -23,7 +23,11 @@ set` writes, records its checked facts, and the page its mathematics:
 ```markdown
 # Separating hyperplane theorem
 
-State the intended result and proof sketch here.
+State the intended result here.
+
+## Proof sketch
+
+Outline the proof here.
 
 ## Depends on
 
@@ -38,9 +42,10 @@ State the intended result and proof sketch here.
 - [Chapter 2](../../sources/convexity.md#separation)
 ```
 
-An article's statement, which `autoform audit` and the published theorem box
-read, is its body from the end of the frontmatter to the first `##` heading,
-without the H1 line. The first H1 (the title), if written below a `##` section,
+An article's statement, which `autoform audit` reads, is its body from the
+frontmatter to the first `##` heading, without the H1 line. On the site, the
+theorem box stops before a top-level `**Proof.**` or `**Proof sketch.**`
+paragraph below a claim, setting the rest upright below. The first H1 (the title), if written below a `##` section,
 ends that section and resumes the statement; a later H1 stays in its section.
 Headings deeper than `##`, and a `##` line inside a fenced code block or an HTML
 comment, do not end the statement. Close each fence with its own bare line of
