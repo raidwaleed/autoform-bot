@@ -2227,6 +2227,41 @@ def test_a_hero_that_tracks_no_lean_shows_the_readmes_opening_prose(tmp_path: Pa
         assert re.findall(r'<p class="bp-hero-lead">.*?</p>', hero) == ['<p class="bp-hero-lead">These notes cover rings.</p>']
 
 
+def test_render_warns_when_the_readmes_lead_holds_text_the_landing_page_leaves_out(tmp_path: Path) -> None:
+    """When the project tracks Lean, the hero takes only the first sentence; render warns if the lead holds more."""
+    warnings: list[str] = []
+    tracked = load_graph(_informal_project(tmp_path / "tracked", ""))
+    coverage, _issues = render_module.load_coverage(_informal_project(tmp_path, "tracks_lean: false\n"))
+    readme_with_extra = (
+        "# Notes\n\nThese notes cover rings. They start from groups.\n\n- [Roadmap](roadmap/README.md)\n"
+    )
+    landing_module._render_hero(
+        "Notes",
+        readme_with_extra,
+        tracked,
+        derive(tracked),
+        coverage=coverage,
+        coverage_href="coverage/",
+        warnings_out=warnings,
+    )
+    assert warnings == [
+        "README.md: the landing page keeps only the first sentence of its lead and leaves the rest out"
+    ]
+
+    warnings.clear()
+    readme_one_sentence = "# Notes\n\nThese notes cover rings.\n\n- [Roadmap](roadmap/README.md)\n"
+    landing_module._render_hero(
+        "Notes",
+        readme_one_sentence,
+        tracked,
+        derive(tracked),
+        coverage=coverage,
+        coverage_href="coverage/",
+        warnings_out=warnings,
+    )
+    assert warnings == []
+
+
 @pytest.mark.parametrize(("readme", "leads"), [
     ("# T\n\nOne. Two.\n\nThree with `x`.\n\n## H\n\nFour.\n", ["One. Two.", "Three with <code>x</code>."]),
     ("# T\n\nOne.\n\n- item\n\nTwo.\n", ["One."]),

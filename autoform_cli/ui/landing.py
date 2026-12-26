@@ -120,6 +120,7 @@ def _render_landing_page(
     targets: dict[str, tuple[Path, str]] | None = None,
     order: Sequence[str] = (),
     sources_page: Path | None = None,
+    warnings_out: list[str] | None = None,
 ) -> str:
     """The landing page: what this is, how far it has got, and what is next.
 
@@ -153,6 +154,8 @@ def _render_landing_page(
         # Without a roadmap contents page the book starts here.
         book_href=None if book == Path("README.md") else book_href,
         sources_href=sources_href,
+        page=page,
+        warnings_out=warnings_out,
     )
     next_up = _next_target(
         graph,
@@ -222,6 +225,8 @@ def _render_hero(
     book_href: str | None = None,
     sources_href: str | None = None,
     heading: str = "",
+    page: Path | None = None,
+    warnings_out: list[str] | None = None,
 ) -> str:
     """Open with the project's name, its one-line claim, and where it stands.
 
@@ -318,6 +323,15 @@ def _render_hero(
         + "</span></div>"
     )
     leads = _lead_paragraphs(body, whole=not tracked)
+    if tracked and warnings_out is not None:
+        whole_leads = _lead_paragraphs(body, whole=True)
+        if len(whole_leads) > len(leads) or any(
+            whole.rstrip(".") != shown.rstrip(".") for whole, shown in zip(whole_leads, leads)
+        ):
+            label = page.name if page is not None else "README.md"
+            warnings_out.append(
+                f"{label}: the landing page keeps only the first sentence of its lead and leaves the rest out"
+            )
     return (
         '<div class="bp-hero">'
         + ("" if rail or not tracked else '<div class="bp-hero-kicker">Formalization blueprint</div>')

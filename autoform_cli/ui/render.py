@@ -508,6 +508,7 @@ def _render_pages(
                     ),
                     None,
                 ),
+                warnings_out=report.warnings,
             ),
             encoding="utf-8",
         )
