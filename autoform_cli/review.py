@@ -31,9 +31,9 @@ import json
 import os
 import re
 import stat
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator, Mapping
 
 from ._managed_output import (
     PACKET_MANIFEST,
@@ -57,7 +57,6 @@ from .skeleton import (
     source_passage,
 )
 from .tex_macros import TEX_MACROS, project_macros
-
 
 REVIEW_ARTICLE_SCHEMA = "autoform-review-article/v2"
 #: The schema of the evidence approvals bound before it, which also bound
@@ -230,13 +229,13 @@ class ReviewState:
 
 
 def canonical_statement(node: Node) -> str:
-    """Return the article's statement as the site's statement box publishes it,
+    """Return the article's statement span as published,
     before the box demotes its headings.
 
     That is :func:`~autoform_cli.markdown.article_parts`'s statement of the
     page :func:`~autoform_cli.markdown.published_page` makes: the span the
     audit checks, read after the HTML comments outside code are gone, while a
-    comment in a fenced or indented code block stays, as the site shows it.
+    comment in a fenced or indented code block stays, as published.
     Frontmatter and the title identify the article and are bound separately.
     The text is the one `load_graph` parsed ``node`` from: the article is read
     again and must still have the bytes `load_graph` hashed, since a statement

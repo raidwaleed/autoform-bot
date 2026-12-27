@@ -14,8 +14,8 @@ from .._fs import relative as _relative
 from .._fs import resolve as _resolve
 from ..graph import Graph, Node
 from ..lean import SourceLinker, declaration_names
+from ..markdown import FENCE, FENCE_CLOSE, NOTES_BOX, STATEMENT_BOX, boxed, converted_alone
 from ..markdown import HEADING as _HEADING
-from ..markdown import NOTES_BOX, STATEMENT_BOX, boxed, converted_alone
 from ..markdown import outside_fences as _outside_fences
 from ..status import is_definition
 from . import graph_pages, graph_views
@@ -23,6 +23,129 @@ from .lean_blocks import _lean_blocks, _lean_presentation, _search_names
 from .markdown_html import _as_fenced, _convert_body, _protect_markdown_in_html
 from .site_index import _declaration_label
 from .titles import _display_title, _plain_title, _title_html
+
+_PROOF_LEAD_MD = re.compile(
+    r"""
+    ^
+    [ ]{0,3}
+    \*\*
+    Proof
+    (?:[ ]+sketch)?
+    (?:
+        (?:[ ]*\([^)\n]+\))?
+        \.
+        \*\*
+        (?:[ ]*\([^)\n]+\))?
+    |
+        (?:[ ]*\([^)\n]+\))?
+        \*\*
+        (?:[ ]*\([^)\n]+\))?
+        \.
+    )
+    (?=[ ]|\n|$)
+    """,
+    re.VERBOSE,
+)
+
+_VOID_HTML_TAGS = frozenset({
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr",
+})
+_HTML_TAG_RE = re.compile(r"<!--.*?-->|<(/)?([a-zA-Z0-9]+)(?:[ \t]+[^>]*)?>", re.DOTALL)
+
+_PROOF_LEAD_HTML = re.compile(
+    r"""
+    <p(?:[ ]+[^>]*)?>
+    \s*
+    <strong>
+    Proof
+    (?:[ ]+sketch)?
+    (?:
+        (?:[ ]*\([^<>\n]+\))?
+        \.
+        </strong>
+        (?:[ ]*\([^<>\n]+\))?
+    |
+        (?:[ ]*\([^<>\n]+\))?
+        </strong>
+        (?:[ ]*\([^<>\n]+\))?
+        \.
+    )
+    """,
+    re.VERBOSE,
+)
+
+
+def _split_markdown_statement(statement: str) -> tuple[str, str]:
+    """Split a statement into the claim and the proof sketch, if any."""
+    lines = statement.split("\n")
+    fence = None
+    char_offset = 0
+    prev_blank = True
+
+    for line in lines:
+        line_offset = char_offset
+        char_offset += len(line) + 1
+
+        if fence is not None:
+            close_match = FENCE_CLOSE.match(line)
+            if close_match is not None:
+                marker = close_match.group(1)
+                if marker[0] == fence[0] and len(marker) >= fence[1]:
+                    fence = None
+            prev_blank = False
+            continue
+
+        fence_match = FENCE.match(line)
+        if fence_match is not None:
+            marker = fence_match.group(1)
+            fence = (marker[0], len(marker))
+            prev_blank = False
+            continue
+
+        if not line.strip():
+            prev_blank = True
+            continue
+
+        if prev_blank:
+            stripped = line.lstrip(" ")
+            indent = len(line) - len(stripped)
+            is_quote = stripped.startswith(">")
+            is_list = re.match(r"^([*+-]|\d+[.)])\s", stripped) is not None
+            if indent < 4 and not is_quote and not is_list and _PROOF_LEAD_MD.match(line):
+                before = statement[:line_offset].rstrip("\n")
+                if before.strip():
+                    return before, statement[line_offset:].lstrip("\n")
+
+        prev_blank = False
+
+    return statement, ""
+
+
+def _split_html_statement(statement: str) -> tuple[str, str]:
+    """Split a converted HTML statement into the claim and the proof sketch, if any."""
+    depth = 0
+    pos = 0
+    while True:
+        tag_match = _HTML_TAG_RE.search(statement, pos)
+        if tag_match is None:
+            break
+        closing, tag_name = tag_match.group(1), tag_match.group(2).lower()
+        if depth == 0 and not closing and tag_name == "p":
+            start_p = tag_match.start()
+            if _PROOF_LEAD_HTML.match(statement, start_p):
+                before = statement[:start_p].rstrip("\n")
+                if before.strip():
+                    return before, statement[start_p:].lstrip("\n")
+        pos = tag_match.end()
+        if tag_match.group(0).startswith("<!--"):
+            continue
+        if tag_name in _VOID_HTML_TAGS:
+            continue
+        if closing:
+            depth = max(0, depth - 1)
+        else:
+            depth += 1
+    return statement, ""
 
 
 def _render_environment(
@@ -50,14 +173,16 @@ def _render_environment(
     # preconverted, render both with the shared article context: otherwise its
     # consumed definitions would leave the remaining Markdown links unresolved.
     if converted_alone(_as_fenced(statement), _as_fenced(remainder)):
-        _, references, _ = _convert_body("\n\n".join((statement, remainder)))
+        _, references, _ = _convert_body(f"{statement}\n\n{remainder}")
         statement, remainder = (
             _protect_markdown_in_html(part, references=references, force=True) for part in (statement, remainder)
         )
         # Only once converted: inside a container, an author's "<" could close it.
         remainder = _isolate_converted_headings(remainder)
+        claim, proof_sketch = _split_html_statement(statement)
     else:
         remainder = _isolate_notes_headings(remainder)
+        claim, proof_sketch = _split_markdown_statement(statement)
 
     code_links, implementation_rows, linked, unresolved = _lean_presentation(node, linker)
     source_link = _vault_source_link(node, repo_root=repo_root, linker=linker)
@@ -125,22 +250,28 @@ def _render_environment(
     # container (_group_nodes).
     result = ' data-autoform-result=""' if graph_pages.is_result(node, container=False) else ""
     lines = [
-        f'<div class="bp-thmwrapper {style}{status_class}" '
-        f'data-autoform-node-id="{html.escape(node.id, quote=True)}"{result} markdown="1">',
+        (
+            f'<div class="bp-thmwrapper {style}{status_class}" '
+            f'data-autoform-node-id="{html.escape(node.id, quote=True)}"{result} markdown="1">'
+        ),
         f'<h4 class="bp-thmheading" id="{html.escape(anchor, quote=True)}">',
-        f"{kind_line}"
-        f'<span class="bp-thmtitle">{_title_html(shown or caption)}</span>'
-        f"{code_links}"
-        f"{source_link}"
-        f'<a class="bp-permalink" href="#{html.escape(anchor, quote=True)}" '
-        f'aria-label="{html.escape(permalink_label, quote=True)}" data-search-exclude>#</a>'
-        f"{status_mark}",
+        (
+            f"{kind_line}"
+            f'<span class="bp-thmtitle">{_title_html(shown or caption)}</span>'
+            f"{code_links}"
+            f"{source_link}"
+            f'<a class="bp-permalink" href="#{html.escape(anchor, quote=True)}" '
+            f'aria-label="{html.escape(permalink_label, quote=True)}" data-search-exclude>#</a>'
+            f"{status_mark}"
+        ),
         "</h4>",
         *_search_names(node),
-        *boxed(statement, STATEMENT_BOX),
+        *boxed(claim, STATEMENT_BOX),
         # A review shows a card's Lean in its packet, after the read-back, so the Lean does not frame the testimony.
         *(_lean_blocks(node, linker, links=links, formalizing=formalizing) if node.id not in reviews else []),
     ]
+    if proof_sketch:
+        lines.extend(["", proof_sketch, ""])
     if remainder:
         lines.extend(boxed(remainder, NOTES_BOX))
     if meta:

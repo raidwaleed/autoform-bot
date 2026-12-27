@@ -10,6 +10,8 @@ import pytest
 
 from autoform_cli import status
 from autoform_cli.graph import Graph, load_graph
+from autoform_cli.lean import SourceLinker
+from autoform_cli.markdown import site_converter
 from autoform_cli.ui import statement_box
 
 
@@ -66,3 +68,132 @@ def test_an_annotated_reference_keeps_its_titles_math_and_code_and_escapes_its_t
     assert "".join(plain.itertext()) == "".join(annotated.itertext())
     assert '&quot;quoted&quot; &amp; rings' in annotated_markup and plain_markup.split(">", 1)[1] in annotated_markup
     assert graph == before
+
+
+def test_the_statement_box_ends_before_a_proof_sketch_and_renders_it_upright(tmp_path: Path) -> None:
+    graph = _graph(tmp_path)
+    linker = SourceLinker(None)
+    statuses = status.derive(graph)
+    node = graph.nodes["F"]
+    statements = {
+        "F": (
+            "If $n$ is even, then $4$ divides $n^2$.\n\n**Proof sketch.** Write $n = 2k$; then $n^2 = 4k^2$.",
+            "",
+        )
+    }
+    rendered, _, _ = statement_box._render_environment(
+        node,
+        anchor="F",
+        graph=graph,
+        statuses=statuses,
+        used_by={"A": ["F"], "F": []},
+        informally_used_by={"A": [], "F": []},
+        formalizing={},
+        linker=linker,
+        links={"A": "A.html", "F": "F.html"},
+        repo_root=tmp_path,
+        statements=statements,
+        reviews={},
+    )
+    conv = site_converter()
+    html = conv.convert(rendered)
+    tree = html5lib.parseFragment(html, namespaceHTMLElements=False)
+    thmcontent = next(el for el in tree.iter() if "bp-thmcontent" in el.get("class", "").split())
+    thmcontent_text = "".join(thmcontent.itertext())
+    assert "divides" in thmcontent_text
+    assert "Proof sketch" not in thmcontent_text
+    assert "Write" not in thmcontent_text
+
+    wrapper = next(el for el in tree.iter() if "bp-thmwrapper" in el.get("class", "").split())
+    wrapper_text = "".join(wrapper.itertext())
+    assert "Proof sketch." in wrapper_text
+    assert "Write" in wrapper_text
+
+
+def test_the_statement_box_converted_path_cuts_proof_sketch(tmp_path: Path) -> None:
+    graph = _graph(tmp_path)
+    linker = SourceLinker(None)
+    statuses = status.derive(graph)
+    node = graph.nodes["F"]
+    statements = {
+        "F": (
+            "If $a < b$, then $4$ divides $n^2$.\n\n**Proof sketch.** Write $n = 2k$; then $n^2 = 4k^2$.",
+            "",
+        )
+    }
+    rendered, _, _ = statement_box._render_environment(
+        node,
+        anchor="F",
+        graph=graph,
+        statuses=statuses,
+        used_by={"A": ["F"], "F": []},
+        informally_used_by={"A": [], "F": []},
+        formalizing={},
+        linker=linker,
+        links={"A": "A.html", "F": "F.html"},
+        repo_root=tmp_path,
+        statements=statements,
+        reviews={},
+    )
+    conv = site_converter()
+    html = conv.convert(rendered)
+    tree = html5lib.parseFragment(html, namespaceHTMLElements=False)
+    thmcontent = next(el for el in tree.iter() if "bp-thmcontent" in el.get("class", "").split())
+    thmcontent_text = "".join(thmcontent.itertext())
+    assert "divides" in thmcontent_text
+    assert "Proof sketch" not in thmcontent_text
+    assert "Write" not in thmcontent_text
+
+    wrapper = next(el for el in tree.iter() if "bp-thmwrapper" in el.get("class", "").split())
+    wrapper_text = "".join(wrapper.itertext())
+    assert "Proof sketch." in wrapper_text
+    assert "Write" in wrapper_text
+
+
+@pytest.mark.parametrize(
+    "lead",
+    [
+        "**Proof.**",
+        "**Proof**.",
+        "**Proof sketch.**",
+        "**Proof sketch**.",
+        "**Proof (sketch).**",
+        "**Proof (sketch)**.",
+        "**Proof** (sketch).",
+        "**Proof.** (sketch)",
+        "**Proof (by induction).**",
+        "**Proof** (by induction).",
+        "**Proof (by induction)**.",
+        "**Proof sketch (informal).**",
+        "**Proof sketch** (informal).",
+        "**Proof sketch (informal)**.",
+    ],
+)
+def test_proof_lead_variations_split_correctly(lead: str) -> None:
+    text = f"If $n$ is even, then $4$ divides $n^2$.\n\n{lead} Write $n = 2k$."
+    claim, sketch = statement_box._split_markdown_statement(text)
+    assert claim == "If $n$ is even, then $4$ divides $n^2$."
+    assert sketch == f"{lead} Write $n = 2k$."
+
+
+def test_proof_lead_without_claim_or_non_top_level_does_not_split() -> None:
+    # No claim above it: does not split
+    no_claim = "**Proof sketch.** Write $n = 2k$."
+    assert statement_box._split_markdown_statement(no_claim) == (no_claim, "")
+
+    # Inside blockquote: does not split
+    in_quote = "Claim.\n\n> **Proof sketch.** Inside quote."
+    assert statement_box._split_markdown_statement(in_quote) == (in_quote, "")
+
+    # Inside list: does not split
+    in_list = "Claim.\n\n- **Proof sketch.** Inside list."
+    assert statement_box._split_markdown_statement(in_list) == (in_list, "")
+
+    # Inside code fence: does not split
+    in_fence = "Claim.\n\n```text\n**Proof.** not real proof\n```"
+    assert statement_box._split_markdown_statement(in_fence) == (in_fence, "")
+
+    # Remark stays in the box: does not split
+    remark = "Claim.\n\n**Remark.** This remark can carry a hypothesis."
+    assert statement_box._split_markdown_statement(remark) == (remark, "")
+
