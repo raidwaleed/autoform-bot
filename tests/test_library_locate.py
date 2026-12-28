@@ -73,8 +73,13 @@ def test_a_root_that_can_be_searched_but_not_listed_is_read(tmp_path: Path) -> N
 
 def test_packages_dir_defaults_and_must_stay_inside_the_project(tmp_path: Path) -> None:
     assert read_workspace(_project(tmp_path, [entry("atlas")], packages_dir=None)).packages_dir == ".lake/packages"
-    for index, unsafe in enumerate(("/abs/packages", "../packages", ".lake/../../packages")):
-        project = _project(tmp_path / str(index), [entry("atlas")], packages_dir=unsafe)
+    for index, valid in enumerate(("./deps", "deps/", "./deps/")):
+        assert (
+            read_workspace(_project(tmp_path / f"valid_{index}", [entry("atlas")], packages_dir=valid)).packages_dir
+            == "deps"
+        )
+    for index, unsafe in enumerate(("/abs/packages", "../packages", ".lake/../../packages", ".", "./", "deps/..")):
+        project = _project(tmp_path / f"unsafe_{index}", [entry("atlas")], packages_dir=unsafe)
         with pytest.raises(WorkspaceError, match="packagesDir"):
             read_workspace(project)
 
