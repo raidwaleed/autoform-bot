@@ -73,10 +73,29 @@ def test_a_root_that_can_be_searched_but_not_listed_is_read(tmp_path: Path) -> N
 
 def test_packages_dir_defaults_and_must_stay_inside_the_project(tmp_path: Path) -> None:
     assert read_workspace(_project(tmp_path, [entry("atlas")], packages_dir=None)).packages_dir == ".lake/packages"
-    for index, unsafe in enumerate(("/abs/packages", "../packages", ".lake/../../packages")):
-        project = _project(tmp_path / str(index), [entry("atlas")], packages_dir=unsafe)
+    for index, unsafe in enumerate(("/abs/packages", "../packages", ".lake/../../packages", ".", "./")):
+        project = _project(tmp_path / f"unsafe_{index}", [entry("atlas")], packages_dir=unsafe)
         with pytest.raises(WorkspaceError, match="packagesDir"):
             read_workspace(project)
+
+
+def test_packages_dir_accepts_leading_dot_slash_and_trailing_slash(tmp_path: Path) -> None:
+    for index, (raw, expected) in enumerate(
+        (
+            ("./deps", "deps"),
+            ("deps/", "deps"),
+            ("./deps/", "deps"),
+            ("./.lake/packages", ".lake/packages"),
+            (".lake/packages/", ".lake/packages"),
+        )
+    ):
+        project = _project(tmp_path / str(index), [entry("atlas")], packages_dir=raw)
+        checkout(project, "atlas", packages_dir=expected)
+        workspace = read_workspace(project)
+        assert workspace.packages_dir == expected
+        git_dir, root = checkout_paths(workspace, find_package(workspace, "atlas"))
+        assert git_dir == project / expected / "atlas"
+        assert root == project / expected / "atlas"
 
 
 @pytest.mark.parametrize(

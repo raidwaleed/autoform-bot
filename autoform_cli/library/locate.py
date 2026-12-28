@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 import stat
 from dataclasses import dataclass
@@ -25,7 +26,7 @@ from ..project._lake_metadata import (
     manifest_layout,
     validate_manifest_root,
 )
-from ..project._snapshot import DecisionSnapshot, MANIFEST, OVERRIDES
+from ..project._snapshot import MANIFEST, OVERRIDES, DecisionSnapshot
 from ..project.inspect import ELAN_WHITESPACE
 from .index import relative_path, shorten
 
@@ -112,7 +113,8 @@ def _workspace(root: Path, snapshot: DecisionSnapshot) -> LakeWorkspace:
         packages_dir.encode("utf-8")
     except UnicodeError:
         raise WorkspaceError(f"{MANIFEST} is not a Lake manifest Autoform reads") from None
-    if relative_path(packages_dir) is None:
+    normalized_packages_dir = posixpath.normpath(packages_dir)
+    if relative_path(normalized_packages_dir) is None:
         raise WorkspaceError(
             f"{MANIFEST} sets packagesDir to {shorten(repr(packages_dir))}, which is not inside the project"
         )
@@ -120,7 +122,7 @@ def _workspace(root: Path, snapshot: DecisionSnapshot) -> LakeWorkspace:
     return LakeWorkspace(
         root=root,
         lean_toolchain=toolchain(snapshot),
-        packages_dir=packages_dir,
+        packages_dir=normalized_packages_dir,
         packages=packages,
         overridden=frozenset(package.name for package in overrides[1]) if overrides is not None else frozenset(),
     )
