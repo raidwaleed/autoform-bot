@@ -75,7 +75,7 @@ PROBE_REVISION = 2
 #: CI runs the real-library tests only on the release tests/fixtures/library-project pins.
 VERIFIED_TOOLCHAINS = ("leanprover/lean4:v4.34.1", "leanprover/lean4:v4.35.0")
 _LABEL = "library index probe"
-_DUPLICATE = re.compile(r"import (\S+) failed, environment already contains '([^']+)' from (\S+)")
+_DUPLICATE = re.compile(r"import (\S+) failed, environment already contains '(.+)' from (\S+)")
 _NAMED = 5
 _DETAIL = 200
 

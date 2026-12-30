@@ -805,6 +805,21 @@ def test_two_modules_with_one_public_name_are_refused_with_both_named(tmp_path: 
         generate_index(library(tmp_path), runner=runner)
 
 
+def test_two_modules_with_primed_public_name_clash_are_refused_with_both_named(tmp_path: Path) -> None:
+    from autoform_cli.skeleton import SkeletonError
+
+    def runner(probe: str, lean_root: Path, **options: object) -> str:
+        raise SkeletonError(
+            [
+                "the library index probe failed; is the project built with `lake build`?\n"
+                + "error: import Lib.B failed, environment already contains 'Lib.same'' from Lib.A"
+            ]
+        )
+
+    with pytest.raises(GenerateError, match=r"Lib\.A and Lib\.B both declare Lib\.same'"):
+        generate_index(library(tmp_path), runner=runner)
+
+
 @pytest.mark.parametrize("toolchain", ["leanprover/lean4:v4.27.0", "leanprover/lean4:v4.36.0", "leanprover/lean4:nightly-2026-01-01"])
 def test_a_toolchain_the_probe_was_not_verified_on_is_refused_before_any_probe_runs(tmp_path: Path, toolchain: str) -> None:
     root = library(tmp_path)

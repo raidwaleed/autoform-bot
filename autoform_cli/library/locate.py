@@ -112,10 +112,12 @@ def _workspace(root: Path, snapshot: DecisionSnapshot) -> LakeWorkspace:
         packages_dir.encode("utf-8")
     except UnicodeError:
         raise WorkspaceError(f"{MANIFEST} is not a Lake manifest Autoform reads") from None
-    if relative_path(packages_dir) is None:
+    normalized_packages_dir = packages_dir.removeprefix("./").rstrip("/")
+    if relative_path(normalized_packages_dir) is None:
         raise WorkspaceError(
             f"{MANIFEST} sets packagesDir to {shorten(repr(packages_dir))}, which is not inside the project"
         )
+    packages_dir = normalized_packages_dir
     overrides = locked_packages(snapshot, OVERRIDES)
     return LakeWorkspace(
         root=root,
