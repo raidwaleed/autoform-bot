@@ -3366,3 +3366,48 @@ def test_claim_cli_list_without_targets_passes_none_and_the_default_timeout(
 
     assert main(_args(board_repo, tmp_path / "scratch", "list")) == 0
     assert seen == {"keys": None, "timeout": 120.0}
+
+
+def test_stop_on_windows_kills_process_even_when_taskkill_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    class FakeProcess:
+        pid = 1234
+
+        def kill(self) -> None:
+            calls.append("kill")
+
+        def communicate(self, timeout: float | None = None) -> tuple[str, str]:
+            calls.append("communicate")
+            return ("", "")
+
+    def fake_run(*args: object, **kwargs: object) -> object:
+        calls.append("taskkill")
+        raise subprocess.TimeoutExpired(cmd=["taskkill"], timeout=1.0)
+
+    monkeypatch.setattr(claims.os, "name", "nt")
+    monkeypatch.setattr(claims.subprocess, "run", fake_run)
+
+    claims._stop(FakeProcess(), group=True)  # type: ignore[arg-type]
+
+    assert calls == ["taskkill", "kill", "communicate"]
+
+
+def test_remote_oids_batches_ls_remote_keys(board_repo: Path, tmp_path: Path) -> None:
+    board = _board(tmp_path, board_repo, "alice")
+    calls: list[list[str]] = []
+
+    def fake_git(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        output = "\n".join(f"0123456789abcdef0123456789abcdef01234567\t{ref}" for ref in args[2:])
+        return subprocess.CompletedProcess(args, 0, stdout=output)
+
+    keys = [f"node-{i:03d}" for i in range(250)]
+    oids = board._remote_oids(keys, git=fake_git)
+
+    assert len(calls) == 3
+    assert len(calls[0]) == 2 + claims._LS_REMOTE_REF_BATCH
+    assert len(calls[1]) == 2 + claims._LS_REMOTE_REF_BATCH
+    assert len(calls[2]) == 2 + 50
+    assert len(oids) == 250
+

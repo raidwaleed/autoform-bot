@@ -125,6 +125,9 @@ _LONGEST_WAIT_S = 24 * 86400.0
 _STOP_GRACE_S = 1.0
 # How long a killed git command gets to be reaped.
 _KILL_GRACE_S = 5.0
+# How many refs to name in one ls-remote command line, so targeted listings with
+# hundreds of affected keys stay well under the Windows 32,767-character limit.
+_LS_REMOTE_REF_BATCH = 100
 # An isolated git command leads its own process group, on POSIX without a
 # controlling terminal, so ssh cannot prompt on one and stopping it also ends
 # git's transport.
@@ -510,13 +513,15 @@ def _stop(process: subprocess.Popen[Any], *, group: bool) -> None:
     with ``group`` taskkill ends what it started first.
     """
     if os.name != "posix":
-        with contextlib.suppress(OSError, subprocess.SubprocessError):
-            if group:
+        if group:
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
                 subprocess.run(
                     ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                    check=False,
                     capture_output=True,
                     timeout=_KILL_GRACE_S,
                 )
+        with contextlib.suppress(OSError):
             process.kill()
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.communicate(timeout=_KILL_GRACE_S)
@@ -694,17 +699,20 @@ class ClaimBoard:
         return None
 
     def _remote_oids(self, keys: Sequence[str], git: _Git | None = None) -> dict[str, str]:
-        """Read every present key's object ID with one ``ls-remote``."""
+        """Read every present key's object ID with ``ls-remote``."""
         git = self._git if git is None else git
         keys_by_ref = {self._ref(key): key for key in keys}
-        proc = git(["ls-remote", self.repo_url, *keys_by_ref], step="naming the claim refs")
         oids: dict[str, str] = {}
-        for line in _lines(proc.stdout):
-            oid, separator, ref = line.partition("\t")
-            # ls-remote patterns also match longer names ending in the same
-            # path, such as refs/heads/<ref>; only the exact ref is the claim.
-            if separator and ref in keys_by_ref:
-                oids[keys_by_ref[ref]] = oid
+        refs = list(keys_by_ref.keys())
+        for start in range(0, len(refs), _LS_REMOTE_REF_BATCH):
+            batch = refs[start : start + _LS_REMOTE_REF_BATCH]
+            proc = git(["ls-remote", self.repo_url, *batch], step="naming the claim refs")
+            for line in _lines(proc.stdout):
+                oid, separator, ref = line.partition("\t")
+                # ls-remote patterns also match longer names ending in the same
+                # path, such as refs/heads/<ref>; only the exact ref is the claim.
+                if separator and ref in keys_by_ref:
+                    oids[keys_by_ref[ref]] = oid
         return oids
 
     def _read_lease(self, key: str, oid: str) -> dict[str, Any]:
