@@ -89,7 +89,7 @@ def _publication(
     snapshot: dict[Path, bytes],
     *,
     destination: Path,
-    sources_base: "_SourceBase | None",
+    sources_base: _SourceBase | None,
     unpublished: tuple[Path, ...] = (),
 ) -> _Publication:
     """The pages and files the site for ``graph`` gets from ``snapshot``, the
@@ -107,6 +107,8 @@ def _publication(
     # Nodes are published as environments on their milestone page, the way a
     # blueprint chapter carries many statements in sequence. Each keeps an
     # anchor so every cross-reference still lands on the statement itself.
+    from .landing import _lead_omits_text
+
     groups = _group_nodes(graph)
     containers = _containers(graph)
     anchors = {
@@ -304,6 +306,11 @@ def _publication(
             "only the link's text"
             for target in dict.fromkeys(dropped)
         )
+        if source.parent == blueprint and source.name == "README.md" and graph.tracks_lean and _lead_omits_text(text):
+            warnings.append(
+                f"{label}: the landing page shows only its first sentence, so the rest of its lead is left out; "
+                "keep it to one sentence"
+            )
         if found and source.parent == blueprint and source.name == "README.md":
             # The landing page takes only the title and the lead, and escapes both.
             warnings.append(f"{label}: the landing page shows only its title and lead, as text")

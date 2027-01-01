@@ -526,3 +526,23 @@ def _document_body(text: str) -> str:
             continue
         kept.append(line)
     return "\n".join(kept).strip()
+
+
+def _lead_omits_text(text: str) -> bool:
+    """Whether the opening prose holds text the landing page's hero leaves out.
+
+    When the project tracks Lean, the landing page shows only the first
+    sentence of the opening prose. Any second paragraph or subsequent sentence
+    is left out.
+    """
+    body = _document_body(text)
+    whole = _lead_paragraphs(body, whole=True)
+    if not whole:
+        return False
+    if len(whole) > 1:
+        return True
+    single = _lead_paragraphs(body, whole=False)
+    if not single:
+        return False
+    return whole[0].rstrip(".") != single[0].rstrip(".")
+

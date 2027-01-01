@@ -1085,6 +1085,46 @@ def test_a_page_that_is_not_an_article_is_held_to_the_same_rules(
         assert "pre&gt;" not in published
 
 
+def test_the_landing_page_warns_when_the_readme_lead_leaves_out_text(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Issue #908 point 5: when the project tracks Lean, the landing page hero shows
+    only the first sentence of the README's opening prose. Check and render warn
+    when the lead contains additional sentences or paragraphs that are left out."""
+
+    blueprint = _vault(tmp_path)
+    (blueprint / "README.md").write_text(
+        "---\nkind: blueprint\n---\n\n"
+        "# Overview\n\n"
+        "This project formalizes the main result. It was started in 2024.\n\n"
+        "- [Roadmap](roadmap/README.md)\n",
+        encoding="utf-8",
+    )
+    _warned(
+        blueprint,
+        capsys,
+        "README.md: the landing page shows only its first sentence, so the rest of its lead is left out; keep it to one sentence",
+    )
+
+
+def test_the_landing_page_does_not_warn_when_the_readme_lead_is_one_sentence(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A README with a single sentence in its opening prose triggers no landing
+    page lead warning."""
+
+    blueprint = _vault(tmp_path)
+    (blueprint / "README.md").write_text(
+        "---\nkind: blueprint\n---\n\n"
+        "# Overview\n\n"
+        "This project formalizes the main result.\n\n"
+        "- [Roadmap](roadmap/README.md)\n",
+        encoding="utf-8",
+    )
+    assert main(["check", str(blueprint)]) == 0
+    assert "the landing page shows only its first sentence" not in capsys.readouterr().out
+
+
 def test_a_link_to_what_capture_leaves_out_keeps_only_its_text(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
