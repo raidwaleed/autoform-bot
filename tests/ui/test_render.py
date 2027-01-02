@@ -2088,6 +2088,32 @@ def test_the_hero_typesets_the_titles_formulas_and_code(tmp_path: Path, heading:
     assert get_data(overview)[1]["title"] == tab
 
 
+def test_landing_page_warns_when_lead_paragraph_leaves_out_text(tmp_path: Path) -> None:
+    """The landing page keeps only the first sentence of the README's lead paragraph,
+    warning when excess text was left out, and staying quiet when the lead is one sentence."""
+    project = _project(tmp_path)
+    readme = project / "blueprint/README.md"
+    warning = "README.md: the landing page keeps only the first sentence of the lead paragraph, leaving out the rest"
+
+    readme.write_text(
+        "---\nkind: blueprint\n---\n\n# Overview\n\n"
+        "This project formalizes something. It is based on a paper.\n\n"
+        "- [Roadmap](roadmap/README.md)\n",
+        encoding="utf-8",
+    )
+    report = render_site(project / "blueprint", tmp_path / "out", lean_root=project)
+    assert warning in report.warnings
+
+    readme.write_text(
+        "---\nkind: blueprint\n---\n\n# Overview\n\n"
+        "This project formalizes something.\n\n"
+        "- [Roadmap](roadmap/README.md)\n",
+        encoding="utf-8",
+    )
+    report = render_site(project / "blueprint", tmp_path / "out2", lean_root=project)
+    assert warning not in report.warnings
+
+
 def _informal_project(tmp_path: Path, setting: str) -> Path:
     """Three chapter levels, two results with no Lean fields, and reading notes that state nothing."""
     blueprint = tmp_path / "blueprint"

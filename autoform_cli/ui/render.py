@@ -91,7 +91,7 @@ from .capture import (
 from .chapters import _card_positions, _render_chapter
 from .coverage_view import _render_coverage_page
 from .integrated_page import _first_paint, _integrated_page, _overview_routes, _reader_marks, _source_scopes
-from .landing import _render_landing_page
+from .landing import _document_body, _lead_paragraphs, _render_landing_page
 from .markdown_html import (
     _protect_narrative_markdown,
 )
@@ -486,9 +486,10 @@ def _render_pages(
         None,
     )
     if overview.is_file() and authored is not None and _is_utf8(authored):
+        landing_text = published_page(authored.decode("utf-8"))
         overview.write_text(
             _render_landing_page(
-                published_page(authored.decode("utf-8")),
+                landing_text,
                 graph=graph,
                 statuses=statuses,
                 coverage=coverage,
@@ -511,6 +512,12 @@ def _render_pages(
             ),
             encoding="utf-8",
         )
+        if _lead_paragraphs(_document_body(landing_text), whole=True) != _lead_paragraphs(
+            _document_body(landing_text), whole=False
+        ):
+            report.warnings.append(
+                "README.md: the landing page keeps only the first sentence of the lead paragraph, leaving out the rest"
+            )
 
     coverage_page = next(
         (
